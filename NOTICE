@@ -1,0 +1,28 @@
+S2ArmCheatHUD
+Copyright 2026 Lariya-aa
+
+Licensed under the Apache License, Version 2.0. The license text is the file
+named LICENSE in the root of this repository.
+
+This project works with the projects below, or was modelled on them. It
+follows their file formats and rules so that it can work with them. Each of
+them keeps its own license.
+
+- S2Arm (https://github.com/jhaizhou-ops/S2Arm), Apache License 2.0.
+  S2ArmCheatHUD reads and writes the cheat files in an S2Arm game library,
+  and tools/normalize_cheats.py follows the rules of S2Arm's packer. This
+  project does not include or modify S2Arm. It uses the same license.
+
+- Atmosphere (https://github.com/Atmosphere-NX/Atmosphere), GNU General
+  Public License version 2. Its documentation defines the cheat file format
+  that this project reads and writes.
+
+- EdiZon (https://github.com/WerWolv/EdiZon) and Tesla-Menu
+  (https://github.com/WerWolv/Tesla-Menu), GNU General Public License
+  version 2. In-game cheat menus that the panel is modelled on.
+
+- CWCheat, TempAR and VitaCheat (https://github.com/r0ah/vitacheat).
+  In-game cheat menus that the panel is modelled on.
+
+Cheat files are not part of this repository. Files you obtain elsewhere stay
+under the terms their authors chose.
