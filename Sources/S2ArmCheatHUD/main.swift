@@ -141,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showPanel() {
+        store.followRunningGame()
         store.refreshStatusOnly()
         if !hasPlacedPanel {
             let mouseLoc = NSEvent.mouseLocation

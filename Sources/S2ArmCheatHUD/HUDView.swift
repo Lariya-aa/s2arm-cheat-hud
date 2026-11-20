@@ -121,14 +121,14 @@ struct HUDView: View {
             if store.games.count > 1 {
                 Picker("当前游戏", selection: $store.selectedGameID) {
                     ForEach(store.games) { g in
-                        Text("\(g.name) (\(g.id))").tag(g.id)
+                        Text("\(g.id == store.runningGameID ? "▶ " : "")\(g.name) (\(g.id))").tag(g.id)
                     }
                 }
                 .labelsHidden()
                 .controlSize(.small)
             } else if let game = store.currentGame {
                 HStack(spacing: 6) {
-                    Text(game.name)
+                    Text("\(game.id == store.runningGameID ? "▶ " : "")\(game.name)")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)

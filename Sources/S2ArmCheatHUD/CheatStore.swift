@@ -44,6 +44,11 @@ final class CheatStore: ObservableObject {
         }
     }
 
+    /// The game S2Arm is running right now, if it is one of `games`.
+    @Published var runningGameID: String? = nil
+    private var followedHost: pid_t? = nil
+    private var pollTicks = 0
+
     @Published var cheatItems: [CheatItem] = []
     @Published var collapsedFiles: Set<String> = []
     @Published var enabledKeys: Set<String> = []
@@ -99,22 +104,44 @@ final class CheatStore: ObservableObject {
     }
 
     init() {
-        let fm = FileManager.default
-        let envLib = ProcessInfo.processInfo.environment["S2ARM_LIBRARY"]
-        let savedLib = UserDefaults.standard.string(forKey: "s2arm.libraryPath")
-        let candidates = [
-            envLib,
-            savedLib,
-            "/Volumes/MBP-SSD/Games/Nintendo/S2Arm",
-            NSHomeDirectory() + "/Volumes/MBP-SSD/Games/Nintendo/S2Arm"
-        ].compactMap { $0 }
-
-        let chosen = candidates.first(where: { fm.fileExists(atPath: $0 + "/games") })
-            ?? "/Volumes/MBP-SSD/Games/Nintendo/S2Arm"
-        self.libraryURL = URL(fileURLWithPath: chosen, isDirectory: true)
-
+        self.libraryURL = Self.locateLibrary()
         reloadGames()
         startStatusPolling()
+    }
+
+    /// Library root = the first candidate that contains `games/`: the `S2ARM_LIBRARY` variable, the folder picked in
+    /// this app, then the library S2Arm itself is set up with (its preferences.json / library-index.json).
+    private static func locateLibrary() -> URL {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("S2Arm")
+        func settings(_ file: String) -> [String: Any] {
+            guard let url = support?.appendingPathComponent(file), let data = try? Data(contentsOf: url) else { return [:] }
+            return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+        }
+        var candidates: [String?] = [
+            ProcessInfo.processInfo.environment["S2ARM_LIBRARY"],
+            UserDefaults.standard.string(forKey: "s2arm.libraryPath"),
+            settings("preferences.json")["library"] as? String
+        ]
+        for location in (settings("library-index.json")["locations"] as? [[String: Any]]) ?? [] {
+            candidates.append(location["path"] as? String)
+        }
+        let paths = candidates.compactMap { $0 }.filter { !$0.isEmpty }
+        let chosen = paths.first(where: { fm.fileExists(atPath: $0 + "/games") }) ?? paths.first ?? NSHomeDirectory()
+        return URL(fileURLWithPath: chosen, isDirectory: true)
+    }
+
+    /// S2Arm can keep games in several storage locations (other disks), each with its own `games/` folder. They are
+    /// listed in its library-index.json, the main library first. They only count when that list names this library.
+    private static func storageLocations(of library: URL) -> [URL] {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        guard let url = support?.appendingPathComponent("S2Arm/library-index.json"), let data = try? Data(contentsOf: url),
+              let index = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [library] }
+        let listed = ((index["locations"] as? [[String: Any]]) ?? []).compactMap { $0["path"] as? String }
+            .filter { !$0.isEmpty }.map { URL(fileURLWithPath: $0, isDirectory: true) }
+        let here = library.resolvingSymlinksInPath().path
+        guard listed.contains(where: { $0.resolvingSymlinksInPath().path == here }) else { return [library] }
+        return [library] + listed.filter { $0.resolvingSymlinksInPath().path != here }
     }
 
     deinit {
@@ -139,14 +166,15 @@ final class CheatStore: ObservableObject {
 
     func reloadGames() {
         let fm = FileManager.default
-        let gamesDir = libraryURL.appendingPathComponent("games", isDirectory: true)
-        guard let folders = try? fm.contentsOfDirectory(
-            at: gamesDir,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            games = []
-            return
+        // The library first, then S2Arm's other storage locations; by name inside each, so that a title found twice
+        // resolves to the same folder every time.
+        var folders: [URL] = []
+        for root in Self.storageLocations(of: libraryURL) {
+            folders += ((try? fm.contentsOfDirectory(
+                at: root.appendingPathComponent("games", isDirectory: true),
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            )) ?? []).sorted { $0.lastPathComponent < $1.lastPathComponent }
         }
 
         var discovered: [GameEntry] = []
@@ -156,7 +184,8 @@ final class CheatStore: ObservableObject {
             let gameJsonURL = folder.appendingPathComponent("game.json")
             guard let data = try? Data(contentsOf: gameJsonURL),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let gid = (obj["id"] as? String)?.uppercased(), !gid.isEmpty else {
+                  let gid = (obj["id"] as? String)?.uppercased(), !gid.isEmpty,
+                  !discovered.contains(where: { $0.id == gid }) else {
                 continue
             }
             let cheatsDir = folder.appendingPathComponent("cheats", isDirectory: true)
@@ -174,7 +203,12 @@ final class CheatStore: ObservableObject {
             ))
         }
 
-        discovered.sort { $0.lastActive > $1.lastActive }
+        // Last played first; games never played follow in name order.
+        discovered.sort {
+            $0.lastActive != $1.lastActive
+                ? $0.lastActive > $1.lastActive
+                : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
         games = discovered
 
         if !discovered.contains(where: { $0.id == selectedGameID }) {
@@ -182,8 +216,60 @@ final class CheatStore: ObservableObject {
         } else {
             reloadCurrentGameCheats()
         }
+        followRunningGame()
 
         cleanupAllOneShots()
+    }
+
+    /// Switches to the game S2Arm is running. It does so once per game process, so that picking another game by hand
+    /// afterwards sticks until a game is started again.
+    func followRunningGame() {
+        var running: (id: String, pid: pid_t)? = nil
+        for host in Self.gameHosts() {
+            let images = host.arguments.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
+            let game = games.first(where: { game in
+                let folder = game.folderURL.resolvingSymlinksInPath().path + "/"
+                return images.contains { $0.hasPrefix(folder) }
+            })
+            // With several game processes, the newest one (highest pid) wins.
+            if let game, host.pid > (running?.pid ?? 0) { running = (game.id, host.pid) }
+        }
+        if runningGameID != running?.id { runningGameID = running?.id }
+        if let running, running.pid != followedHost, !isFiringOneShot { selectedGameID = running.id }
+        if running == nil || !isFiringOneShot { followedHost = running?.pid }
+    }
+
+    /// Every running `s2arm-host`, S2Arm's game process, with its arguments. It is started with the path of the game's
+    /// `image/mac` folder, which is how the running game is recognised.
+    private static func gameHosts() -> [(pid: pid_t, arguments: [String])] {
+        var pids = [pid_t](repeating: 0, count: 8192)
+        let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride)))
+        var hosts: [(pid: pid_t, arguments: [String])] = []
+        for pid in pids.prefix(max(0, count)) where pid > 0 {
+            var name = [CChar](repeating: 0, count: 64)
+            guard proc_name(pid, &name, UInt32(name.count)) > 0, String(cString: name) == "s2arm-host" else { continue }
+            // KERN_PROCARGS2: argc, executable path, NUL padding, then argc NUL-terminated arguments.
+            var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+            var size = 0
+            guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { continue }
+            var buffer = [UInt8](repeating: 0, count: size)
+            guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0, size > MemoryLayout<Int32>.size else { continue }
+            let argc = Int(buffer.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) })
+            var i = MemoryLayout<Int32>.size
+            while i < size, buffer[i] != 0 { i += 1 }
+            while i < size, buffer[i] == 0 { i += 1 }
+            var arguments: [String] = []
+            var found = 0
+            while found < argc, i < size {
+                let start = i
+                while i < size, buffer[i] != 0 { i += 1 }
+                if found > 0 { arguments.append(String(decoding: buffer[start..<i], as: UTF8.self)) }
+                found += 1
+                i += 1
+            }
+            hosts.append((pid, arguments))
+        }
+        return hosts
     }
 
     func reloadCurrentGameCheats() {
@@ -502,6 +588,8 @@ final class CheatStore: ObservableObject {
     private func startStatusPolling() {
         statusPollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             guard let self, self.isPanelVisible else { return }
+            self.pollTicks += 1
+            if self.pollTicks % 4 == 0 { self.followRunningGame() }   // every 2 s: a game started while the panel is open
             self.refreshStatusOnly()
         }
     }
@@ -555,13 +643,17 @@ final class CheatStore: ObservableObject {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
+    /// When the game was last played: S2Arm's playtime.json, or the last time its cheat thread wrote status.txt.
+    /// game.json is not a sign of play — S2Arm rewrites it whenever it prepares a game.
     private static func detectLastActive(gameFolder: URL, cheatsFolder: URL) -> Date {
-        let candidates = [
-            cheatsFolder.appendingPathComponent("status.txt"),
-            gameFolder.appendingPathComponent("playtime.json"),
-            gameFolder.appendingPathComponent("game.json")
-        ]
-        return candidates.compactMap { fileMtime($0) }.max() ?? .distantPast
+        var dates: [Date] = []
+        if let data = try? Data(contentsOf: gameFolder.appendingPathComponent("playtime.json")),
+           let info = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let played = (info["lastPlayed"] as? NSNumber)?.doubleValue, played > 0 {
+            dates.append(Date(timeIntervalSince1970: played))
+        }
+        if let written = fileMtime(cheatsFolder.appendingPathComponent("status.txt")) { dates.append(written) }
+        return dates.max() ?? .distantPast
     }
 
     private static func detectMainBuildID(gameFolder: URL, cheatsFolder: URL) -> String {
