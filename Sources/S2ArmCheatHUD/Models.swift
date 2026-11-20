@@ -59,13 +59,13 @@ enum OoTRemakePresets {
     ]
 
     static let ammoItems: [OoTQuickItem] = [
-        OoTQuickItem(id: "sticks", title: "德库木棍", subtitle: "补满 30", icon: "wand.and.rays", gdIntOffset: 0x00009FA4, defaultAmount: 30),       // Item_DekuStick
+        OoTQuickItem(id: "sticks", title: "德库木棒", subtitle: "补满 30", icon: "wand.and.rays", gdIntOffset: 0x00009FA4, defaultAmount: 30),       // Item_DekuStick
         OoTQuickItem(id: "nuts", title: "德库坚果", subtitle: "补满 40", icon: "sparkles", gdIntOffset: 0x00009F54, defaultAmount: 40),              // Item_DekuNut
-        OoTQuickItem(id: "seeds", title: "弹弓种子", subtitle: "补满 50", icon: "scope", gdIntOffset: 0x00009F7C, defaultAmount: 50),                // Item_DekuSeed
-        OoTQuickItem(id: "bombs", title: "炸弹袋", subtitle: "补满 40", icon: "flame.fill", gdIntOffset: 0x00009D74, defaultAmount: 40),             // Item_Bomb
-        OoTQuickItem(id: "arrows", title: "弓箭袋", subtitle: "补满 50", icon: "location.north.line.fill", gdIntOffset: 0x00009D4C, defaultAmount: 50), // Item_Arrow_Normal
+        OoTQuickItem(id: "seeds", title: "德库种子", subtitle: "补满 50", icon: "scope", gdIntOffset: 0x00009F7C, defaultAmount: 50),                // Item_DekuSeed
+        OoTQuickItem(id: "bombs", title: "炸弹", subtitle: "补满 40", icon: "flame.fill", gdIntOffset: 0x00009D74, defaultAmount: 40),             // Item_Bomb
+        OoTQuickItem(id: "arrows", title: "箭", subtitle: "补满 50", icon: "location.north.line.fill", gdIntOffset: 0x00009D4C, defaultAmount: 50), // Item_Arrow_Normal
         OoTQuickItem(id: "bombchus", title: "炸弹鼠", subtitle: "补满 50", icon: "bolt.horizontal.circle.fill", gdIntOffset: 0x00009E14, defaultAmount: 50), // Item_Bombchu
-        OoTQuickItem(id: "beans", title: "魔法豆", subtitle: "补满 10", icon: "leaf.fill", gdIntOffset: 0x0000A15C, defaultAmount: 10)               // Item_MagicBean
+        OoTQuickItem(id: "beans", title: "魔豆", subtitle: "补满 10", icon: "leaf.fill", gdIntOffset: 0x0000A15C, defaultAmount: 10)               // Item_MagicBean
     ]
 
     /// Generates an Atmosphere dynamic pointer cheat targeting GameDataMgr -> GD_INT objects[i] (writing both v[0] and shadow copy v[1]).
