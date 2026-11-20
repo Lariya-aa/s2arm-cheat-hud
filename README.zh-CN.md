@@ -1,115 +1,142 @@
 # S2ArmCheatHUD
 
-<p align="center">
-  <b>专为 macOS 版 S2Arm 打造的轻量无侵入游戏内悬浮金手指面板。</b><br>
-  致敬 PSP CWCheat / TempAR、PSV VitaCheat 与 Switch EdiZon Overlay 的掌机即时金手指体验。
-</p>
+给 macOS 版 [S2Arm](https://github.com/jhaizhou-ops/S2Arm) 用的游戏内金手指面板。它悬浮在全屏游戏上方而不抢焦点，可以用手柄呼出，边玩边开关金手指。
 
-<p align="center">
-  <a href="README.md">English</a> •
-  <a href="README.zh-CN.md">简体中文</a> •
-  <a href="README.ja.md">日本語</a>
-</p>
+[English](README.md) · 简体中文 · [日本語](README.ja.md)
 
----
+## 功能
 
-## 1. 项目简介
+- **不打断游戏。** 面板是不激活的 `NSPanel`，浮在全屏游戏之上。点击面板不会抢走游戏的焦点，游戏不会暂停，也不会退出全屏。
+- **三种呼出方式。** 手柄长按 `L3 + R3`、键盘 `⌥Z`，或点菜单栏图标。不需要辅助功能权限。
+- **按游戏加载。** 列出 S2Arm 游戏库里的所有游戏，并显示所选游戏 `cheats/` 目录下的金手指文件。启动一款游戏后，面板会自动切到它。之后如果你手动选了别的游戏，就以你选的为准，直到下一次启动游戏。应用启动时如果没有游戏在运行，默认打开你最近玩过的那一款。
+- **常驻开关。** 开或关一条金手指，大约一秒后在运行中的游戏里生效。
+- **单次写入。** 把数值写入一次就断开，不留一条金手指一直开着反复覆写。
+- **标出哪些真的能用。** 改游戏代码的金手指，只有被 S2Arm 编进游戏包才生效。没编进去的条目会被标出来，开关也会禁用。同一条金手指的多个档位（x2 / x5 / x10）归为一组，只能开一个。
+- **不改动 S2Arm。** 只读写游戏 `cheats/` 目录里的文件。
 
-**S2ArmCheatHUD** 是一款专为 macOS 版 **S2Arm**（运行在 Apple Silicon 上的原生 Switch ARM64-to-Metal 运行层）量身打造的轻量级、无侵入式游戏内悬浮金手指面板。
+## 与 S2Arm 的协作方式
 
-S2Arm 在 iOS 端提供了便捷的虚拟手柄“齿轮菜单”，而在 macOS 端官方目前仅在桌面启动器中提供出包前的勾选列表，局内仅能通过 `⌘R` 刷新。**S2ArmCheatHUD 完美填补了这一空白**：
-* 采用 `.nonactivatingPanel` 悬浮层架构，全屏游戏状态下不夺取窗口焦点、不中断游戏逻辑；
-* 支持手柄摇杆双击（`L3 + R3`）与键盘全局快捷键（`⌥Z`）随时呼出与收起；
-* 支持常驻功能开关与**单次脉冲式内存注入**（如补满卢比、弹药、道具，写完即止，不持续后台循环覆写）；
-* 纯外部协同工作，不注入进程、不反编译、不破坏 S2Arm 官方二进制与签名。
+S2Arm 的金手指线程大约每秒检查一次 `<游戏库>/games/<游戏>/cheats/*.txt`，每秒执行 12 次已开启的条目，并回报每条的状态。面板用的是同一组文件：
 
----
-
-## 2. 核心特性
-
-* **全屏置顶且不抢占焦点**
-  基于 AppKit `NSPanel`（`.nonactivatingPanel` + `.canJoinAllSpaces` + `.fullScreenAuxiliary`）构建。悬浮面板直接呈现在全屏游戏画面最上方，鼠标点击面板**不会夺走 `S2ArmGame.app` 的键盘与手柄焦点**，避免任何失焦暂停或全屏切屏。
-
-* **手柄与键盘全局热键双呼出**
-  - **手柄呼出/收起**：同时按下左右摇杆 **`L3 + R3`** 或 **`Share(-) + R3`** 约 0.15 秒（基于系统 `GameController` 框架边缘检测）。
-  - **键盘呼出/收起**：全局快捷键 **`⌥Z` (`Option + Z`)**（基于 Carbon `RegisterEventHotKey`，**无需授予任何辅助功能隐私权限**）。
-  - **状态栏常驻**：顶部菜单栏常驻 `🎮` 图标，支持一键呼出、切换游戏目录与退出。
-
-* **内核级动态文件热重载**
-  直接对接 S2Arm 内部每秒轮询一次的 `Cheats.cs` 文件监听服务。面板修改 `cheats/enabled.txt` 后，S2Arm 局内立即重载生效，无需重启游戏。
-
-* **单次脉冲式注入（防死循环覆写）**
-  避免传统金手指每秒 60 次持续锁死内存导致的商店扣费卡死、存档切换异常或数值回滚：
-  1. 生成临时脉冲指令文件 `_oneshot.txt`；
-  2. 实时轮询 S2Arm 的 `status.txt` 状态，确认返回 `生效中`；
-  3. 确认写入成功后，**立即删除临时文件**，断开内存注入链路。
-
-* **《塞尔达传说：时之笛》动态指针注入器**
-  内置针对《塞尔达传说：时之笛》（`0400486024DEC000` / `BID=E0F3CCFAF50065AE`）的指针链解析：
-  - **`GameDataMgr` 动态指针**：对齐主副双缓冲（`+0x1C` 当前与 `+0x20` 上限），支持钱包档位（`99`、`200`、`500`、`9999`）与步进调节（`±10`、`±50`）。
-  - **消耗品补给**：德库木棍、坚果、弹弓种子、炸弹、弓箭、炸弹鼠、魔法豆一键补满。
-
-* **代码挂钩冲突互斥保护**
-  解析 Atmosphere 格式的汇编修改地址。当两个条目共用相同 hook 点时（例如 `No damage` 与 `Refill hearts` 共用 `0x0049DCF0`），开启其一时自动关闭冲突项，防止汇编覆写冲突引发崩溃。
-
----
-
-## 3. 操作与按键指南
-
-> **使用技巧**：在游戏中建议先按手柄 `+` 键暂停游戏，再按 `L3 + R3` 呼出面板，这样使用十字键选行时林克不会在背景中移动。使用鼠标时则随时可直接点按。
-
-| 操作目标 | 手柄按键 | 键盘 / 鼠标 |
+| 文件 | 写入方 | 内容 |
 | :--- | :--- | :--- |
-| **呼出 / 收起面板** | 长按 `L3 + R3` (约 0.15s) | 按下 `⌥Z` (`Option + Z`) |
-| **移动选中项目** | 十字键 `↑` / `↓` | 鼠标悬停 / 点击 |
-| **微调数值 / 切换档位** | 十字键 `←` / `→`（微调）· `L1` / `R1`（预设） | 点击界面按钮（`±10` / `预设`） |
-| **确认注入 / 切换开关** | `×`（DualSense）/ `B`（Switch） | 鼠标左键点击 |
-| **关闭悬浮窗** | `○`（DualSense）/ `A`（Switch） | 点击右上角关闭 / 按 `Esc` |
+| `*.txt` | 你自己，或 S2Arm 从金手指库下载 | Atmosphere 格式的金手指 |
+| `enabled.txt` | 面板、S2Arm 启动器 | 每行一个 `文件名/条目名`，没列出的都是关 |
+| `status.txt` | S2Arm | 每条一行：`文件名/条目名<TAB>状态` |
+| `_oneshot.txt` | 面板 | 单次写入用的临时文件，只含一条 |
 
----
+单次写入的过程：
 
-## 4. 编译与运行
+1. 面板写出 `_oneshot.txt`，并把这一条加进 `enabled.txt`。
+2. 等 `status.txt` 显示 S2Arm 已经加载并执行了这一条。
+3. 删除 `_oneshot.txt`，并把这一条从 `enabled.txt` 里去掉。
 
-### 环境要求
-* macOS Sonoma 14.0 或更高版本（Apple Silicon M1/M2/M3/M4 芯片）
-* Xcode Command Line Tools（执行 `xcode-select --install` 安装）
-* 已安装 S2Arm 并导入了游戏运行环境
+如果 S2Arm 大约两秒内没有回应，面板会删除临时文件并给出提示。提示成功只代表 S2Arm 执行了写入，不代表这条金手指的地址对你的游戏是正确的。
 
-### 源码构建
+## 哪些金手指能用
+
+| 金手指类型 | 在 S2Arm 下 | 面板里的表现 |
+| :--- | :--- | :--- |
+| 写数据，通常经过指针链 | 游戏运行时即可生效 | 开关，外加 `⚡单次` |
+| 按住某个键才执行 | 游戏运行时即可生效 | 只有开关 |
+| 改游戏代码（挂钩、代码空洞） | 只有被 S2Arm 编进游戏包才生效 | 标注 `已编进游戏`；或标注 `未编进游戏包`，同时开关禁用 |
+
+S2Arm 在游戏运行时不能修改代码页。它的打包器在编译游戏时把改代码的金手指编进游戏包，但只接受整条都是“向主程序的固定地址写入”的条目。条目里只要有一行条件判断、指针运算或按键判断，整条就编不进去。很多社区金手指文件正是这样写的，所以里面改代码的条目开了也没有效果。
+
+`tools/normalize_cheats.py` 把这类文件改写成打包器能接受的形式，不改动任何指令和地址：
+
 ```bash
-# 获取源码
+python3 tools/normalize_cheats.py "<游戏库>/games/<游戏>"            # 该游戏的全部金手指文件
+python3 tools/normalize_cheats.py "<游戏库>/games/<游戏>" NAME.txt   # 只处理这一份
+```
+
+需要改写的文件会在旁边生成一份 `NAME-s2arm.txt`，原文件保持不变。之后在 S2Arm 里重新编译这款游戏，面板就会显示改写后的文件，不再显示原文件。
+
+有两点需要注意：
+
+- 一条金手指有多个档位（x2 / x5 / x10）时，档位通常是放在注入代码旁边的一个数值。这种情况下 S2Arm 只编进文件里排在最前的那一档。想用哪一档，先把它挪到这一组的最前面再重新编译。
+- 两位作者的文件通常把代码放在同一块空闲区域，所以只能编进其中一份。只改写你想用的那一份。
+
+## 状态标签
+
+每一行都会显示一个状态。前两个是面板自己的，其余是 S2Arm 写在 `status.txt` 里的原话。S2Arm 只在游戏运行时更新这个文件，所以没有游戏在运行时，看到的是上一次游玩留下的状态。
+
+| 标签 | 含义 |
+| :--- | :--- |
+| `未开启` | 没开。 |
+| `等待重载…` | 已开，但 S2Arm 还没有加载它。游戏没在运行时会一直停在这里；S2Arm 完全读不懂这份金手指文件时也是如此。 |
+| `生效中` | 已开，S2Arm 每秒执行 12 次。 |
+| `生效中（编进游戏）` | 已开，并且已编进游戏包。 |
+| `地址未就绪` | 目标地址暂时不可用，例如还没读取存档。S2Arm 会继续重试。 |
+| `游戏未装载` | 游戏还没加载完。S2Arm 会继续重试。 |
+| `改代码，不支持` / `改代码，没编进包` | 这一条想在游戏运行时修改游戏代码，S2Arm 已把它停用。 |
+| `版本不符` | 金手指文件是给游戏的另一个版本用的。 |
+| `指令有误` | S2Arm 读不懂这一条。 |
+| `执行出错` | 这一条在执行时出错，S2Arm 已把它停用。 |
+
+## 操作
+
+| 操作 | 手柄 | 键盘 / 鼠标 |
+| :--- | :--- | :--- |
+| 呼出或收起面板 | 按住 `L3 + R3` 或 `Share (−) + R3` 片刻 | `⌥Z`，或菜单栏图标 |
+| 移动选中行 | 十字键 `↑` `↓` | 不需要：直接点那一行上的按钮 |
+| 调整卢比数量（选中卢比卡片时） | 十字键 `←` `→`（±10），`L1` / `R1`（预设值） | 卡片上的按钮 |
+| 确认：触发单次写入或切换开关 | 下方按键（DualSense 的 `×`，Switch 的 `B`） | 点击那一行上的按钮 |
+| 收起面板 | 右侧按键（DualSense 的 `○`，Switch 的 `A`） | `✕` 按钮 |
+| 切换到另一款游戏 | — | 面板顶部的下拉菜单（游戏库里有多款游戏时才显示）。`▶` 标记的是正在运行的游戏 |
+
+面板打开时，游戏仍然会收到手柄输入。用十字键操作面板前，建议先暂停游戏。
+
+## 内置的快捷操作
+
+目前只有一款游戏有专用的单次按钮：《塞尔达传说：时之笛》（Title ID `0400486024DEC000`，Build ID `E0F3CCFAF50065AE`）。
+
+- **卢比：** 预设 `99` / `200` / `500` / `9999`，也可以按 10 和 50 的步进自由调整。写入的是目标值，不是增量。
+- **补满：** 德库木棒、德库坚果、德库种子、炸弹、箭、炸弹鼠、魔豆。
+
+卢比、德库木棒、德库坚果、德库种子已在游戏里确认有效。炸弹、箭、炸弹鼠、魔豆的偏移用同样的方法得出，但还没有实测。
+
+这些计数各自是游戏 GameData 整数表里一条 `0x28` 字节的记录。面板写入 `+0x1C` 处的数值和 `+0x20` 处的影子副本。记录的位置来自游戏的 `GameDataList`，所以这些偏移只对这一个版本有效。
+
+其他游戏的金手指列表和开关都按上文的方式工作，只有这些快捷操作是针对单款游戏的。
+
+## 编译与运行
+
+环境要求：
+
+- Apple Silicon Mac，macOS 14 或更高版本
+- Xcode Command Line Tools（`xcode-select --install`）
+- 已安装 S2Arm，且至少装好一款游戏
+- Python 3（只有 `tools/normalize_cheats.py` 需要）
+
+```bash
 git clone https://github.com/Lariya-aa/s2arm-cheat-hud.git
 cd s2arm-cheat-hud
-
-# 一键打包编译独立 macOS App
-chmod +x build.sh
 ./build.sh
-
-# 启动面板
 open dist/S2ArmCheatHUD.app
 ```
 
----
+应用没有 Dock 图标，常驻在菜单栏，显示为一个手柄图标加 `金手指` 字样。启动时面板会自动显示一次。macOS 可能会询问一次蓝牙权限，无线手柄需要它。
 
-## 参考文献与相关项目
+面板会从 S2Arm 自己的设置里读取游戏库位置，通常不需要任何配置。如果面板提示 `未找到 S2Arm 游戏库目录`，点菜单栏图标，选 `更改 S2Arm 游戏库路径…`，再选中包含 `games/` 的 S2Arm 目录。这个选择会被记住。也可以只为某一次运行指定路径：
 
-本项目在设计与实现过程中深受以下开源项目、掌机自制社区与模拟器工程的启发：
+```bash
+S2ARM_LIBRARY="/path/to/S2Arm" dist/S2ArmCheatHUD.app/Contents/MacOS/S2ArmCheatHUD
+```
 
-1. **[S2Arm](https://github.com/jhaizhou-ops/S2Arm)** (`jhaizhou-ops/S2Arm`)
-   运行在 iOS、iPadOS 与 macOS 上的原生 ARM64 Switch 运行时。其动态 `Cheats.cs` 文件监听服务为本项目的外部无缝协同提供了基础。
-2. **[Atmosphere](https://github.com/Atmosphere-NX/Atmosphere)** (`Atmosphere-NX/Atmosphere`)
-   Nintendo Switch 事实上的开源定制系统。其 `dmnt:cht` 金手指虚拟机代码规范构成了本工具金手指解析器的语法基石。
-3. **CWCheat & TempAR (PlayStation Portable)**
-   PSP 自制系统（`3.XX` - `6.XX`）时代开创性的游戏内金手指插件。其通过 `L + Select` 唤起半透明浮层面板的交互范式，直接启发了 S2ArmCheatHUD 的全屏悬浮设计。
-4. **[VitaCheat](https://github.com/r0ah/vitacheat)** (`r0ah/vitacheat`, PlayStation Vita)
-   PS Vita (`taiHEN`) 平台的实时内存搜索与金手指覆层插件，展示了现代移动设备上硬件加速半透明面板的高效交互。
-5. **[EdiZon](https://github.com/WerWolv/EdiZon)** 与 **[Tesla-Menu](https://github.com/WerWolv/Tesla-Menu)** (Nintendo Switch)
-   Nintendo Switch 上覆层金手指管理的行业标杆，为底座与掌机模式下的即时内存操作提供了绝佳的设计参考。
-6. **MeloNX 与 [S2Arm PR #134](https://github.com/jhaizhou-ops/S2Arm/pull/134)**
-   iOS Switch 虚拟手柄与齿轮悬浮菜单交互（由 [@neexuan](https://github.com/neexuan) 在 S2Arm PR #134 中合并移植），其移动端内置金手指切换直接启发了本项目在 macOS 桌面端的悬浮 HUD 方案。
+## 已知限制
 
----
+- 快捷操作目前只支持一款游戏。
+- 界面只有简体中文。
+- 金手指可能损坏存档。尝试新的金手指之前请先备份存档。
 
-## Topics / 标签
+## 致谢
 
-`s2arm` • `macos` • `swift` • `appkit` • `gamecontroller` • `hud-overlay` • `cheat-engine` • `atmosphere-cheats` • `apple-silicon` • `nintendo-switch` • `zelda-ocarina-of-time` • `retro-gaming` • `cwcheat` • `overlay-menu`
+- [S2Arm](https://github.com/jhaizhou-ops/S2Arm) 负责运行游戏和执行金手指，本面板只是操作它的金手指文件。
+- 这些文件使用的[金手指格式](https://github.com/Atmosphere-NX/Atmosphere/blob/master/docs/features/cheats.md)由 [Atmosphere](https://github.com/Atmosphere-NX/Atmosphere) 定义。
+- 面板的形态参考了几款游戏内金手指菜单：PSP 上的 CWCheat 和 TempAR、PS Vita 上的 [VitaCheat](https://github.com/r0ah/vitacheat)，以及 Switch 上的 [EdiZon](https://github.com/WerWolv/EdiZon) 和 [Tesla-Menu](https://github.com/WerWolv/Tesla-Menu)。
+- [@neexuan](https://github.com/neexuan) 的 [S2Arm PR #134](https://github.com/jhaizhou-ops/S2Arm/pull/134) 为 iOS 版 S2Arm 带来了 MeloNX 风格的虚拟手柄和游戏内齿轮菜单。本项目是同一个思路在 Mac 上的实现。
+
+## 许可证
+
+[Apache License 2.0](LICENSE)，与 S2Arm 相同。[NOTICE](NOTICE) 列出了本项目配合使用或参考过的项目。
