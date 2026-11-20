@@ -97,12 +97,12 @@ open dist/S2ArmCheatHUD.app
    Nintendo Switch の標準的なカスタムファームウェア。`dmnt:cht` チート仮想マシンのコード仕様は、本ツールのチートパーサーの基盤となっています。
 3. **CWCheat & TempAR (PlayStation Portable)**
    PSP カスタムファームウェア（`3.XX` - `6.XX`）時代を代表するゲーム内チートプラグイン。`L + Select` で呼び出すオーバーレイ HUD の設計思想は、本プロジェクトに直接受け継がれています。
-4. **[VitaCheat](https://github.com/r04r/vitacheat)** (PlayStation Vita)
+4. **[VitaCheat](https://github.com/r0ah/vitacheat)** (`r0ah/vitacheat`, PlayStation Vita)
    PS Vita (`taiHEN`) 向けのリアルタイムメモリ検索およびオーバーレイチートプラグイン。
-5. **[EdiZon](https://github.com/WerWolv/EdiZon)** & **[Tesla-Menu / nx-ovlloader](https://github.com/WerWolv/Tesla-Menu)** (Nintendo Switch)
+5. **[EdiZon](https://github.com/WerWolv/EdiZon)** & **[Tesla-Menu](https://github.com/WerWolv/Tesla-Menu)** (Nintendo Switch)
    Nintendo Switch におけるオーバーレイチート管理の金字塔。
-6. **[MeloNX](https://github.com/MeloNX-Emulator/MeloNX)**
-   iOS 向け Switch エミュレータ。優れた仮想ゲームパッドとギアメニューの UI 設計は、S2Arm のモバイル操作やデスクトップ向け HUD の着想につながりました。
+6. **MeloNX & [S2Arm PR #134](https://github.com/jhaizhou-ops/S2Arm/pull/134)**
+   iOS 向け Switch 仮想ゲームパッドおよびギアメニュー（[@neexuan](https://github.com/neexuan) 氏により S2Arm PR #134 で移植）。そのゲーム内チート切替の着想が、本デスクトップ向け HUD の基盤となりました。
 
 ---
 

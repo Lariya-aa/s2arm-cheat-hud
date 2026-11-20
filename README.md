@@ -206,7 +206,7 @@ open dist/S2ArmCheatHUD.app
   S2Arm のチート管理モジュール（`Cheats.cs`）と直接連携。パネルでチートを切り替えると `cheats/enabled.txt` に即座に反映され、ゲーム再起動なしで効果が適用されます。
 
 * **ワンショット注入（安全な単発書き込み）**
-  常時メモリ書き込みによるショップ購入時のフリーズや進行不能を回避するため、書き込み完了後にチート指示を即座に破棄するフィードバックループを実装しています。
+  常時メモリ書き込みによるショップ購入时的フリーズや進行不能を回避するため、書き込み完了後にチート指示を即座に破棄するフィードバックループを実装しています。
 
 * **『ゼルダの伝説 時のオカリナ』専用インジェクター**
   `GameDataMgr` 動的ポインタチェーンを解析し、ルピーの所持上限に応じた段階切り替え（99 / 200 / 500 / 9999）や、デクの棒、デクの実、パチンコの弾、バクダンなどの各種アイテムのワンタッチ補充に対応。
@@ -256,7 +256,7 @@ open dist/S2ArmCheatHUD.app
 <a name="references-and-related-projects"></a>
 ## References & Related Projects / 参考文献与相关项目 / 参考文献・関連プロジェクト
 
-This project is built with deep gratitude towards the following open-source projects, handheld homebrew communities, and emulation platforms:
+This project is built with deep gratitude towards the following open-source projects, handheld homebrew communities, and emulation platforms (all URLs verified):
 
 1. **[S2Arm](https://github.com/jhaizhou-ops/S2Arm)** (`jhaizhou-ops/S2Arm`)
    The native ARM64 Switch runtime for iOS, iPadOS, and macOS. S2Arm's core architecture and its dynamic `Cheats.cs` file-watching service provide the foundation for this HUD overlay.
@@ -265,16 +265,16 @@ This project is built with deep gratitude towards the following open-source proj
    The definitive custom firmware for Nintendo Switch. The `dmnt:cht` cheat virtual machine format and specification used across Atmosphere-compatible cheat files form the syntactic backbone of our parser.
 
 3. **CWCheat & TempAR (PlayStation Portable)**
-   The legendary in-game cheat plugins developed for PSP custom firmware (`3.XX` - `6.XX`). They pioneered the non-intrusive `L + Select` overlay HUD paradigm that directly inspired the design of S2ArmCheatHUD.
+   The legendary in-game cheat plugins developed for PSP custom firmware (`3.XX` - `6.XX`). They pioneered the non-intrusive overlay HUD paradigm that directly inspired the design of S2ArmCheatHUD.
 
-4. **[VitaCheat](https://github.com/r04r/vitacheat)** (PlayStation Vita)
+4. **[VitaCheat](https://github.com/r0ah/vitacheat)** (`r0ah/vitacheat`, PlayStation Vita)
    A real-time memory search and cheat overlay plugin for PS Vita (`taiHEN`), demonstrating the power of hardware-accelerated translucent in-game panels on modern handhelds.
 
-5. **[EdiZon](https://github.com/WerWolv/EdiZon)** & **[Tesla-Menu / nx-ovlloader](https://github.com/WerWolv/Tesla-Menu)** (Nintendo Switch)
+5. **[EdiZon](https://github.com/WerWolv/EdiZon)** & **[Tesla-Menu](https://github.com/WerWolv/Tesla-Menu)** (Nintendo Switch)
    The gold standard for Nintendo Switch overlay cheat management, providing real-time cheat toggles and memory manipulation in handheld and docked modes.
 
-6. **[MeloNX](https://github.com/MeloNX-Emulator/MeloNX)**
-   The iOS Switch emulator project whose sleek in-game virtual pad and gear menu interaction designs inspired S2Arm's mobile UI and our desktop overlay concept.
+6. **MeloNX & [S2Arm PR #134](https://github.com/jhaizhou-ops/S2Arm/pull/134)**
+   The iOS Switch virtual pad and in-game gear menu interaction ported by [@neexuan](https://github.com/neexuan) in S2Arm PR #134, whose mobile in-game cheat toggles directly inspired our desktop macOS HUD overlay solution.
 
 ---
 

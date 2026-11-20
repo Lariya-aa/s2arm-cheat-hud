@@ -101,12 +101,12 @@ open dist/S2ArmCheatHUD.app
    Nintendo Switch 事实上的开源定制系统。其 `dmnt:cht` 金手指虚拟机代码规范构成了本工具金手指解析器的语法基石。
 3. **CWCheat & TempAR (PlayStation Portable)**
    PSP 自制系统（`3.XX` - `6.XX`）时代开创性的游戏内金手指插件。其通过 `L + Select` 唤起半透明浮层面板的交互范式，直接启发了 S2ArmCheatHUD 的全屏悬浮设计。
-4. **[VitaCheat](https://github.com/r04r/vitacheat)** (PlayStation Vita)
+4. **[VitaCheat](https://github.com/r0ah/vitacheat)** (`r0ah/vitacheat`, PlayStation Vita)
    PS Vita (`taiHEN`) 平台的实时内存搜索与金手指覆层插件，展示了现代移动设备上硬件加速半透明面板的高效交互。
-5. **[EdiZon](https://github.com/WerWolv/EdiZon)** 与 **[Tesla-Menu / nx-ovlloader](https://github.com/WerWolv/Tesla-Menu)** (Nintendo Switch)
+5. **[EdiZon](https://github.com/WerWolv/EdiZon)** 与 **[Tesla-Menu](https://github.com/WerWolv/Tesla-Menu)** (Nintendo Switch)
    Nintendo Switch 上覆层金手指管理的行业标杆，为底座与掌机模式下的即时内存操作提供了绝佳的设计参考。
-6. **[MeloNX](https://github.com/MeloNX-Emulator/MeloNX)**
-   iOS Switch 模拟器项目，其优秀的虚拟手柄与齿轮菜单设计启发了 S2Arm 的移动端交互，进而促成了桌面端悬浮 HUD 方案的诞生。
+6. **MeloNX 与 [S2Arm PR #134](https://github.com/jhaizhou-ops/S2Arm/pull/134)**
+   iOS Switch 虚拟手柄与齿轮悬浮菜单交互（由 [@neexuan](https://github.com/neexuan) 在 S2Arm PR #134 中合并移植），其移动端内置金手指切换直接启发了本项目在 macOS 桌面端的悬浮 HUD 方案。
 
 ---
 
