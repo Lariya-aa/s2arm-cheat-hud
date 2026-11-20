@@ -78,7 +78,7 @@ S2Arm 在 iOS 端提供了便捷的虚拟手柄“齿轮菜单”，而在 macOS
 ### 源码构建
 ```bash
 # 获取源码
-git clone https://github.com/your-username/s2arm-cheat-hud.git
+git clone https://github.com/Lariya-aa/s2arm-cheat-hud.git
 cd s2arm-cheat-hud
 
 # 一键打包编译独立 macOS App

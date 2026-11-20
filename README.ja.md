@@ -74,7 +74,7 @@
 ### ビルド手順
 ```bash
 # リポジトリのクローン
-git clone https://github.com/your-username/s2arm-cheat-hud.git
+git clone https://github.com/Lariya-aa/s2arm-cheat-hud.git
 cd s2arm-cheat-hud
 
 # アプリバンドルの一括ビルド
