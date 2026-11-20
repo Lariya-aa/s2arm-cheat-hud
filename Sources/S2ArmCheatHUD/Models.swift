@@ -7,9 +7,13 @@ struct GameEntry: Identifiable, Hashable {
     let cheatsURL: URL
     let buildID: String     // 16-char uppercase main BID if detected
     let lastActive: Date
+    /// Main NSO `.rodata` start. Stores below it patch code, which S2Arm can only apply when it builds the package.
+    let codeEnd: UInt64?
+    /// "file/name" of the cheat entries S2Arm compiled into this package (image/mac/cpatch.tsv); nil = unknown.
+    let packedKeys: Set<String>?
 
     var isOcarinaOfTimeRemake: Bool {
-        id.uppercased() == "0400486024DEC000" || buildID.uppercased().hasPrefix("E0F3CCFAF50065AE")
+        id.uppercased() == "0400486024DEC000" || buildID.uppercased().hasPrefix(OoTRemakePresets.buildID)
     }
 }
 
@@ -17,14 +21,19 @@ struct CheatItem: Identifiable, Hashable {
     let file: String
     let name: String
     let lines: [String]
-    let isCodePatch: Bool
-    let conflictsWith: String?
+    let folder: String?           // Breeze-style folder path the entry sits in
+    let isCodePatch: Bool         // writes game code: only works when compiled into the package
+    let needsKeypress: Bool       // has a keypress conditional: cannot be pulsed from the panel
+    let isPacked: Bool            // S2Arm compiled it into the package (true when unknown)
+    let exclusiveWith: [String]   // other entries of the same file that are alternatives to this one
 
     var key: String { "\(file)/\(name)" }
     var id: String { key }
 
-    /// Whether this cheat writes only to RAM / dynamic pointers (safe for 1-shot pulse execution)
-    var supportsOneShotPulse: Bool { !isCodePatch }
+    /// Runtime-only entries (pointer / data writes) can be fired once and disconnected.
+    var supportsOneShotPulse: Bool { !isCodePatch && !needsKeypress }
+    /// A code patch that is not in the package can never take effect in this build of the game.
+    var isUsable: Bool { !isCodePatch || isPacked }
 }
 
 struct OoTQuickItem: Identifiable, Hashable {
@@ -38,7 +47,10 @@ struct OoTQuickItem: Identifiable, Hashable {
 
 enum OoTRemakePresets {
     static let buildID = "E0F3CCFAF50065AE"
-    static let rupeeOffset: UInt32 = 0x00000134
+    // GD_INT record offsets: index in romfs GameData/GameDataList.Product.110.byml `Int` list × 0x28 + 0x1C
+    // (record = 0x28 bytes, live value at +0x1C, shadow copy at +0x20).
+    // Rupees = PlayerStatus.CurrentRupee (Int[962]); ammo = <actor>.StockNum, e.g. Item_DekuStick (Int[1021]).
+    static let rupeeOffset: UInt32 = 0x0000966C
     static let rupeeWalletTiers: [(label: String, value: Int)] = [
         ("99 · 初始钱包", 99),
         ("200 · 成年钱包", 200),
@@ -47,13 +59,13 @@ enum OoTRemakePresets {
     ]
 
     static let ammoItems: [OoTQuickItem] = [
-        OoTQuickItem(id: "sticks", title: "德库木棍", subtitle: "补满 30", icon: "wand.and.rays", gdIntOffset: 0x00000A6C, defaultAmount: 30),
-        OoTQuickItem(id: "nuts", title: "德库坚果", subtitle: "补满 40", icon: "sparkles", gdIntOffset: 0x00000A1C, defaultAmount: 40),
-        OoTQuickItem(id: "seeds", title: "弹弓种子", subtitle: "补满 50", icon: "scope", gdIntOffset: 0x00000A44, defaultAmount: 50),
-        OoTQuickItem(id: "bombs", title: "炸弹袋", subtitle: "补满 40", icon: "flame.fill", gdIntOffset: 0x0000083C, defaultAmount: 40),
-        OoTQuickItem(id: "arrows", title: "弓箭袋", subtitle: "补满 50", icon: "location.north.line.fill", gdIntOffset: 0x00000814, defaultAmount: 50),
-        OoTQuickItem(id: "bombchus", title: "炸弹鼠", subtitle: "补满 50", icon: "bolt.horizontal.circle.fill", gdIntOffset: 0x000008DC, defaultAmount: 50),
-        OoTQuickItem(id: "beans", title: "魔法豆", subtitle: "补满 10", icon: "leaf.fill", gdIntOffset: 0x00000C24, defaultAmount: 10)
+        OoTQuickItem(id: "sticks", title: "德库木棍", subtitle: "补满 30", icon: "wand.and.rays", gdIntOffset: 0x00009FA4, defaultAmount: 30),       // Item_DekuStick
+        OoTQuickItem(id: "nuts", title: "德库坚果", subtitle: "补满 40", icon: "sparkles", gdIntOffset: 0x00009F54, defaultAmount: 40),              // Item_DekuNut
+        OoTQuickItem(id: "seeds", title: "弹弓种子", subtitle: "补满 50", icon: "scope", gdIntOffset: 0x00009F7C, defaultAmount: 50),                // Item_DekuSeed
+        OoTQuickItem(id: "bombs", title: "炸弹袋", subtitle: "补满 40", icon: "flame.fill", gdIntOffset: 0x00009D74, defaultAmount: 40),             // Item_Bomb
+        OoTQuickItem(id: "arrows", title: "弓箭袋", subtitle: "补满 50", icon: "location.north.line.fill", gdIntOffset: 0x00009D4C, defaultAmount: 50), // Item_Arrow_Normal
+        OoTQuickItem(id: "bombchus", title: "炸弹鼠", subtitle: "补满 50", icon: "bolt.horizontal.circle.fill", gdIntOffset: 0x00009E14, defaultAmount: 50), // Item_Bombchu
+        OoTQuickItem(id: "beans", title: "魔法豆", subtitle: "补满 10", icon: "leaf.fill", gdIntOffset: 0x0000A15C, defaultAmount: 10)               // Item_MagicBean
     ]
 
     /// Generates an Atmosphere dynamic pointer cheat targeting GameDataMgr -> GD_INT objects[i] (writing both v[0] and shadow copy v[1]).

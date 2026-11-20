@@ -31,6 +31,7 @@ final class CheatStore: ObservableObject {
     static let oneShotFileName = "_oneshot.txt"
     static let oneShotEntryName = "HUD_ONESHOT"
     static let oneShotKey = "_oneshot.txt/HUD_ONESHOT"
+    static let rewriteSuffix = "-s2arm.txt"
 
     @Published var libraryURL: URL
     @Published var games: [GameEntry] = []
@@ -44,6 +45,7 @@ final class CheatStore: ObservableObject {
     }
 
     @Published var cheatItems: [CheatItem] = []
+    @Published var collapsedFiles: Set<String> = []
     @Published var enabledKeys: Set<String> = []
     @Published var statusMap: [String: String] = [:]
 
@@ -75,10 +77,25 @@ final class CheatStore: ObservableObject {
                 }
             }
         }
-        for c in cheatItems {
+        for c in cheatItems where !collapsedFiles.contains(c.file) {
             items.append(.cheatToggle(c))
         }
         return items
+    }
+
+    /// Cheat entries grouped by source file, in file order.
+    var cheatSections: [(file: String, items: [CheatItem])] {
+        var out: [(file: String, items: [CheatItem])] = []
+        for c in cheatItems {
+            if out.last?.file == c.file { out[out.count - 1].items.append(c) } else { out.append((c.file, [c])) }
+        }
+        return out
+    }
+
+    func toggleFileCollapsed(_ file: String) {
+        if collapsedFiles.contains(file) { collapsedFiles.remove(file) } else { collapsedFiles.insert(file) }
+        UserDefaults.standard.set(collapsedFiles.sorted(), forKey: "s2arm.collapsed.\(selectedGameID)")
+        selectedNavIndex = min(selectedNavIndex, max(0, navItems.count - 1))
     }
 
     init() {
@@ -151,7 +168,9 @@ final class CheatStore: ObservableObject {
                 folderURL: folder,
                 cheatsURL: cheatsDir,
                 buildID: bid,
-                lastActive: lastActive
+                lastActive: lastActive,
+                codeEnd: Self.detectCodeEnd(gameFolder: folder),
+                packedKeys: Self.readPackedKeys(gameFolder: folder)
             ))
         }
 
@@ -178,21 +197,24 @@ final class CheatStore: ObservableObject {
         let fm = FileManager.default
         try? fm.createDirectory(at: game.cheatsURL, withIntermediateDirectories: true)
 
-        let files = (try? fm.contentsOfDirectory(atPath: game.cheatsURL.path))?.sorted() ?? []
+        let files = ((try? fm.contentsOfDirectory(atPath: game.cheatsURL.path))?.sorted() ?? []).filter {
+            $0.lowercased().hasSuffix(".txt") && !$0.hasPrefix("._") && !$0.hasPrefix("_")
+                && $0 != "enabled.txt" && $0 != "status.txt"
+        }
+        // "<stem>-s2arm.txt" is tools/normalize_cheats.py's S2Arm-ready rewrite of "<stem>.txt": show it instead of the original.
+        let rewritten = Set(files.filter { $0.hasSuffix(Self.rewriteSuffix) }.map { String($0.dropLast(Self.rewriteSuffix.count)) + ".txt" })
         var parsedItems: [CheatItem] = []
 
-        for file in files {
-            guard file.lowercased().hasSuffix(".txt"),
-                  !file.hasPrefix("._"),
-                  file != "enabled.txt",
-                  file != "status.txt",
-                  file != Self.oneShotFileName else { continue }
+        for file in files where !rewritten.contains(file) {
             let url = game.cheatsURL.appendingPathComponent(file)
             guard let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            parsedItems.append(contentsOf: Self.parseAtmosphereCheats(fileName: file, text: content))
+            parsedItems.append(contentsOf: Self.parseAtmosphereCheats(
+                fileName: file, text: content, codeEnd: game.codeEnd, packed: game.packedKeys
+            ))
         }
 
         cheatItems = parsedItems
+        collapsedFiles = Set(UserDefaults.standard.stringArray(forKey: "s2arm.collapsed.\(game.id)") ?? [])
         enabledKeys = readEnabledSet(in: game.cheatsURL)
         refreshStatusOnly()
 
@@ -238,17 +260,17 @@ final class CheatStore: ObservableObject {
         guard let game = currentGame else { return }
         var next = readEnabledSet(in: game.cheatsURL)
         let turningOn = !next.contains(item.key)
+        if turningOn && !item.isUsable {
+            showToast("「\(item.name)」要改游戏代码，但没编进这个游戏包，开了也不生效", kind: .warning, duration: 4.0)
+            return
+        }
 
-        var autoDisabledConflict: String? = nil
+        var turnedOff: [String] = []
         if turningOn {
             next.insert(item.key)
-            // Automatically disable mutually exclusive code-hook sibling if present (e.g. No damage vs Refill hearts)
-            if let conflictName = item.conflictsWith {
-                let conflictKey = "\(item.file)/\(conflictName)"
-                if next.contains(conflictKey) {
-                    next.remove(conflictKey)
-                    autoDisabledConflict = conflictName
-                }
+            // Alternatives of the same cheat (x2 / x5 / x10 tiers, two patches on one hook) cannot be on together.
+            for other in item.exclusiveWith where next.remove("\(item.file)/\(other)") != nil {
+                turnedOff.append(other)
             }
         } else {
             next.remove(item.key)
@@ -256,8 +278,8 @@ final class CheatStore: ObservableObject {
 
         if writeEnabledSet(next, in: game.cheatsURL) {
             enabledKeys = next.subtracting([Self.oneShotKey])
-            if let conflict = autoDisabledConflict {
-                showToast("已开启「\(item.name)」，并自动关闭同钩子冲突项「\(conflict)」", kind: .info)
+            if !turnedOff.isEmpty {
+                showToast("已开启「\(item.name)」，并关闭同组的「\(turnedOff.joined(separator: "」「"))」", kind: .info)
             } else {
                 showToast(turningOn ? "已开启常驻：\(item.name)" : "已关闭：\(item.name)", kind: .info)
             }
@@ -376,7 +398,8 @@ final class CheatStore: ObservableObject {
             }
 
             let mtimeAdvanced = (currentMtime != nil && currentMtime != prevMtime)
-            if let st = oneShotStatus, mtimeAdvanced || seenReloadAt != nil {
+            // "关" = the loader reloaded between our _oneshot.txt and enabled.txt writes; its next reload enables the entry, keep waiting.
+            if let st = oneShotStatus, st != "关", mtimeAdvanced || seenReloadAt != nil {
                 let firstSeen = seenReloadAt ?? now
                 // Wait 180 ms after Cheats.cs reloads _oneshot.txt so at least 2 ticks (83 ms each) execute
                 // and any unmapped-address fallback to "地址未就绪" has already flushed to status.txt.
@@ -490,6 +513,8 @@ final class CheatStore: ObservableObject {
 
     func cleanupAllOneShots() {
         oneShotWorkItem?.cancel()
+        // The cancelled poll never runs its completion, so release the buttons here.
+        if isFiringOneShot { isFiringOneShot = false }
         for g in games {
             cleanupOneShotFiles(in: g.cheatsURL)
         }
@@ -561,76 +586,137 @@ final class CheatStore: ObservableObject {
         return ""
     }
 
-    private static func parseAtmosphereCheats(fileName: String, text: String) -> [CheatItem] {
-        struct RawEntry {
+    /// Main NSO header +0x24 = `.rodata` memory offset; everything below is code plus the padding cheats use as code caves.
+    private static func detectCodeEnd(gameFolder: URL) -> UInt64? {
+        guard let fh = try? FileHandle(forReadingFrom: gameFolder.appendingPathComponent("image/mac/exefs/main")) else { return nil }
+        defer { try? fh.close() }
+        guard let head = try? fh.read(upToCount: 0x28), head.count == 0x28, head.prefix(4) == Data("NSO0".utf8) else { return nil }
+        return UInt64(head[0x24]) | UInt64(head[0x25]) << 8 | UInt64(head[0x26]) << 16 | UInt64(head[0x27]) << 24
+    }
+
+    /// What S2Arm compiled into the package. image/mac/cpatch.tsv: column 0 id ("cheat:<file hash>:<n>"), 4 entry name,
+    /// 6 source file. image/mac/cpatch_rows.tsv: one row per patched word, "p" = a patch inside real game code.
+    /// A file with no "p" row got only its code caves compiled and nothing jumps into them, so none of it counts.
+    private static func readPackedKeys(gameFolder: URL) -> Set<String>? {
+        let dir = gameFolder.appendingPathComponent("image/mac")
+        guard let table = try? String(contentsOf: dir.appendingPathComponent("cpatch.tsv"), encoding: .utf8) else { return nil }
+        func fileHash(_ id: Substring) -> String { id.split(separator: ":").prefix(2).joined(separator: ":") }
+        var hooked: Set<String> = []
+        for line in ((try? String(contentsOf: dir.appendingPathComponent("cpatch_rows.tsv"), encoding: .utf8)) ?? "").split(whereSeparator: \.isNewline)
+        where line.hasPrefix("p\t") {
+            if let id = line.range(of: "# cheat:").map({ line[$0.lowerBound...].dropFirst(2) }) { hooked.insert(fileHash(id)) }
+        }
+        var keys: Set<String> = []
+        for line in table.split(whereSeparator: \.isNewline) {
+            let cols = line.split(separator: "\t", omittingEmptySubsequences: false)
+            if cols.count > 6, cols[0].hasPrefix("cheat:"), hooked.contains(fileHash(cols[0])) { keys.insert("\(cols[6])/\(cols[4])") }
+        }
+        return keys
+    }
+
+    private static func isHex8(_ w: String) -> Bool { w.count == 8 && w.allSatisfy(\.isHexDigit) }
+
+    /// "0TMR00AA AAAAAAAA VVVVVVVV…" with M = 0: a plain store into the main module. Returns its offset and value.
+    private static func mainStore(_ words: [String]) -> (addr: UInt64, value: String)? {
+        guard words.count >= 3, let op = words.first.map(Array.init), op.count == 8, isHex8(words[0]), isHex8(words[1]),
+              op[0] == "0", "1248".contains(op[1]), op[2] == "0", op[4] == "0", op[5] == "0",
+              let addr = UInt64(String(op[6...7]) + words[1], radix: 16) else { return nil }
+        return (addr, words[2...].joined())
+    }
+
+    static func parseAtmosphereCheats(fileName: String, text: String, codeEnd: UInt64?, packed: Set<String>?) -> [CheatItem] {
+        struct Raw {
             var name: String
             var master: Bool
-            var lines: [String]
-            var codeHooks: Set<String>
-            var isCodeOrKeyConditional: Bool
+            var lines: [String] = []
+            var folder: String? = nil
         }
 
-        var rawEntries: [RawEntry] = []
-        var cur: RawEntry? = nil
-
+        var raws: [Raw] = []
         for rawLine in text.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             if line.isEmpty || line.hasPrefix("//") || line.hasPrefix("#") { continue }
             if (line.hasPrefix("[") && line.hasSuffix("]")) || (line.hasPrefix("{") && line.hasSuffix("}")) {
-                if let existing = cur, !existing.lines.isEmpty {
-                    rawEntries.append(existing)
-                }
                 let isMaster = line.hasPrefix("{")
                 let inner = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
-                cur = RawEntry(
-                    name: inner.isEmpty ? (isMaster ? "主代码" : "未命名") : inner,
-                    master: isMaster,
-                    lines: [],
-                    codeHooks: [],
-                    isCodeOrKeyConditional: false
-                )
+                raws.append(Raw(name: inner.isEmpty ? (isMaster ? "主代码" : "未命名") : inner, master: isMaster))
             } else {
-                if cur == nil {
-                    cur = RawEntry(name: "未命名", master: false, lines: [], codeHooks: [], isCodeOrKeyConditional: false)
-                }
-                cur?.lines.append(line)
-                let words = line.split(whereSeparator: \.isWhitespace).map { String($0).uppercased() }
-                if let first = words.first, first.count == 8 {
-                    // Keypress conditional (8kkkkkkk) cannot be pulsed without holding keys
-                    if first.hasPrefix("8") {
-                        cur?.isCodeOrKeyConditional = true
-                    }
-                    // Type 0 write to Main NSO code/rodata (< 0x0484D000)
-                    if first.hasPrefix("0"), Array(first)[2] == "0", Array(first)[3] == "0", words.count >= 3 {
-                        if let addr = UInt64(String(first.suffix(2)) + words[1], radix: 16), addr < 0x0484D000 {
-                            cur?.isCodeOrKeyConditional = true
-                            // Hook site inside main .text (< 0x03C461D0)
-                            if addr < 0x03C461D0 {
-                                cur?.codeHooks.insert(String(format: "%08llX", addr))
-                            }
-                        }
-                    }
-                }
+                if raws.isEmpty { raws.append(Raw(name: "未命名", master: false)) }
+                raws[raws.count - 1].lines.append(line.split(whereSeparator: \.isWhitespace).map { $0.uppercased() }.joined(separator: " "))
             }
         }
-        if let existing = cur, !existing.lines.isEmpty {
-            rawEntries.append(existing)
+
+        // Breeze folders: "[Battle]" holding only 20000000 opens one, "[Battle end]" closes it. They are headings, not cheats.
+        var folders: [String] = []
+        var order: [String] = []
+        var byName: [String: Raw] = [:]
+        for var entry in raws where !entry.master {
+            let isMarker = entry.lines.allSatisfy { $0.hasPrefix("20") && isHex8($0) }
+            if isMarker {
+                if entry.name.hasSuffix(" end") {
+                    if let idx = folders.lastIndex(of: String(entry.name.dropLast(4))) { folders.removeSubrange(idx...) }
+                } else if !entry.lines.isEmpty {
+                    folders.append(entry.name)
+                }
+                continue
+            }
+            // The same name twice = two halves of one cheat (hook + cave, or code + pointer part); S2Arm switches them together.
+            if byName[entry.name] != nil {
+                byName[entry.name]!.lines.append(contentsOf: entry.lines)
+            } else {
+                entry.folder = folders.isEmpty ? nil : folders.joined(separator: " › ")
+                byName[entry.name] = entry
+                order.append(entry.name)
+            }
+        }
+        // "[X (off)]" only restores the original instruction when X is unticked on a console.
+        order.removeAll { $0.hasSuffix(" (off)") && byName[String($0.dropLast(6))] != nil }
+
+        struct Facts {
+            var shape: String
+            var hasStore = false
+            var codeStores: [UInt64: String] = [:]
+            var keypress = false
+        }
+        var facts: [String: Facts] = [:]
+        for name in order {
+            var f = Facts(shape: "")
+            var shape: [String] = []
+            for line in byName[name]!.lines {
+                let words = line.split(separator: " ").map(String.init)
+                if let store = mainStore(words) {
+                    f.hasStore = true
+                    shape.append(words[0] + words[1])
+                    if let end = codeEnd, store.addr < end { f.codeStores[store.addr] = store.value }
+                } else if words[0].hasPrefix("6"), isHex8(words[0]) {
+                    f.hasStore = true
+                    shape.append(words[0])
+                } else {
+                    shape.append(line)
+                    if words[0].hasPrefix("8"), isHex8(words[0]) { f.keypress = true }
+                }
+            }
+            f.shape = shape.joined(separator: "|")
+            facts[name] = f
         }
 
-        let normalEntries = rawEntries.filter { !$0.master }
-        return normalEntries.map { entry in
-            var conflict: String? = nil
-            if !entry.codeHooks.isEmpty {
-                conflict = normalEntries.first(where: {
-                    $0.name != entry.name && !$0.codeHooks.isDisjoint(with: entry.codeHooks)
-                })?.name
+        return order.map { name in
+            let mine = facts[name]!
+            // Alternatives: same instructions with other values (tiers), or two patches fighting over one code word.
+            let rivals = order.filter { other in
+                guard other != name, let theirs = facts[other] else { return false }
+                if mine.hasStore && mine.shape == theirs.shape { return true }
+                return mine.codeStores.contains { theirs.codeStores[$0.key] != nil && theirs.codeStores[$0.key] != $0.value }
             }
             return CheatItem(
                 file: fileName,
-                name: entry.name,
-                lines: entry.lines,
-                isCodePatch: entry.isCodeOrKeyConditional,
-                conflictsWith: conflict
+                name: name,
+                lines: byName[name]!.lines,
+                folder: byName[name]!.folder,
+                isCodePatch: !mine.codeStores.isEmpty,
+                needsKeypress: mine.keypress,
+                isPacked: packed?.contains("\(fileName)/\(name)") ?? true,
+                exclusiveWith: rivals
             )
         }
     }

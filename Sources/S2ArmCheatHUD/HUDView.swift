@@ -344,13 +344,14 @@ struct HUDView: View {
     // MARK: - Persistent Cheats Section
 
     private var persistentCheatsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let visible = Set(store.cheatItems.map(\.key))
+        return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Label("金手指常驻列表（同步 cheats/enabled.txt）", systemImage: "slider.horizontal.3")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
                 Spacer()
-                Text("\(store.enabledKeys.count) 项开启")
+                Text("\(store.enabledKeys.intersection(visible).count) 项开启")
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.5))
             }
@@ -361,84 +362,142 @@ struct HUDView: View {
                     .foregroundStyle(.white.opacity(0.5))
                     .padding(.vertical, 12)
             } else {
-                VStack(spacing: 6) {
-                    ForEach(store.cheatItems) { item in
-                        let nav = NavItem.cheatToggle(item)
-                        let selected = isNavSelected(nav)
-                        let on = store.isEnabled(item)
-                        let rawStatus = store.statusMap[item.key]
-
-                        HStack(spacing: 8) {
-                            Circle()
-                                .fill(statusColor(on: on, status: rawStatus))
-                                .frame(width: 7, height: 7)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.name)
-                                    .font(.system(size: 12, weight: on ? .semibold : .regular))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-
-                                HStack(spacing: 6) {
-                                    Text(statusDescription(on: on, status: rawStatus))
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(statusColor(on: on, status: rawStatus))
-
-                                    if let conflict = item.conflictsWith {
-                                        Text("· 与 \(conflict) 互斥")
-                                            .font(.system(size: 10))
-                                            .foregroundStyle(.orange.opacity(0.85))
-                                    }
-                                }
-                            }
-
-                            Spacer()
-
-                            if item.supportsOneShotPulse {
-                                Button {
-                                    selectNav(nav)
-                                    store.fireCheatItemPulse(item)
-                                } label: {
-                                    Text("⚡单次")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundStyle(.yellow)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 3.5)
-                                        .background(Color.yellow.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(store.isFiringOneShot)
-                                .help("将该指针条目触发写入一次后自动关闭")
-                            }
-
-                            Button {
-                                selectNav(nav)
-                                store.toggleCheat(item)
-                            } label: {
-                                Text(on ? "常驻开" : "已关")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundStyle(on ? .black : .white.opacity(0.75))
-                                    .frame(width: 52)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        on ? Color.green : Color.white.opacity(0.1),
-                                        in: RoundedRectangle(cornerRadius: 6)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color.white.opacity(on ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .stroke(selected ? Color.cyan : Color.white.opacity(0.06), lineWidth: selected ? 1.5 : 0.6)
-                        )
-                        .id(nav.id)
-                    }
+                ForEach(store.cheatSections, id: \.file) { section in
+                    cheatFileSection(file: section.file, items: section.items)
                 }
             }
         }
+    }
+
+    private func cheatFileSection(file: String, items: [CheatItem]) -> some View {
+        let collapsed = store.collapsedFiles.contains(file)
+        let usable = items.filter(\.isUsable).count
+        return VStack(alignment: .leading, spacing: 6) {
+            Button {
+                store.toggleFileCollapsed(file)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: collapsed ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 10, weight: .bold))
+                    Text(fileTitle(file))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .lineLimit(1)
+                    Spacer()
+                    Text(usable == items.count ? "\(items.count) 条" : "\(usable) / \(items.count) 条可用")
+                        .font(.system(size: 10))
+                        .foregroundStyle(usable == 0 ? Color.orange.opacity(0.85) : Color.white.opacity(0.5))
+                }
+                .foregroundStyle(.white.opacity(0.75))
+                .padding(.vertical, 3)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if !collapsed {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if let folder = item.folder, index == 0 || items[index - 1].folder != folder {
+                        Text(folder)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.cyan.opacity(0.8))
+                            .padding(.top, index == 0 ? 0 : 4)
+                    }
+                    cheatRow(item)
+                }
+            }
+        }
+    }
+
+    private func cheatRow(_ item: CheatItem) -> some View {
+        let nav = NavItem.cheatToggle(item)
+        let selected = isNavSelected(nav)
+        let on = store.isEnabled(item)
+        let rawStatus = store.statusMap[item.key]
+
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(statusColor(on: on, status: rawStatus))
+                .frame(width: 7, height: 7)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.name)
+                    .font(.system(size: 12, weight: on ? .semibold : .regular))
+                    .foregroundStyle(.white.opacity(item.isUsable ? 1 : 0.45))
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    if item.isUsable || on {
+                        Text(statusDescription(on: on, status: rawStatus))
+                            .font(.system(size: 10))
+                            .foregroundStyle(statusColor(on: on, status: rawStatus))
+                    }
+                    if !item.isUsable {
+                        Text("改代码 · 未编进游戏包，开了不生效")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.orange.opacity(0.8))
+                    } else if item.isCodePatch {
+                        Text("· 已编进游戏")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.white.opacity(0.4))
+                    }
+                    if !item.exclusiveWith.isEmpty {
+                        Text("· \(item.exclusiveWith.count + 1) 选 1")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.orange.opacity(0.85))
+                    }
+                }
+            }
+
+            Spacer()
+
+            if item.supportsOneShotPulse {
+                Button {
+                    selectNav(nav)
+                    store.fireCheatItemPulse(item)
+                } label: {
+                    Text("⚡单次")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.yellow)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3.5)
+                        .background(Color.yellow.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isFiringOneShot)
+                .help("将该指针条目触发写入一次后自动关闭")
+            }
+
+            Button {
+                selectNav(nav)
+                store.toggleCheat(item)
+            } label: {
+                Text(on ? "常驻开" : "已关")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(on ? .black : .white.opacity(0.75))
+                    .frame(width: 52)
+                    .padding(.vertical, 4)
+                    .background(
+                        on ? Color.green : Color.white.opacity(0.1),
+                        in: RoundedRectangle(cornerRadius: 6)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(!item.isUsable && !on)   // still lets a stale switch be turned off
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Color.white.opacity(on ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(selected ? Color.cyan : Color.white.opacity(0.06), lineWidth: selected ? 1.5 : 0.6)
+        )
+        .id(nav.id)
+    }
+
+    /// "84E182F72EE1DA4F.tomvita.txt" -> "tomvita"; a bare build-id or custom name is shown as is.
+    private func fileTitle(_ file: String) -> String {
+        var parts = (file as NSString).deletingPathExtension.split(separator: ".").map(String.init)
+        if parts.count > 1, parts[0].count == 16, parts[0].allSatisfy(\.isHexDigit) { parts.removeFirst() }
+        return parts.joined(separator: ".")
     }
 
     private var emptyLibraryState: some View {
