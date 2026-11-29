@@ -1,0 +1,494 @@
+diff --git a/ios/cheats_parse.h b/ios/cheats_parse.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..8e82c2317c2e250723ca2393cffbfed5a7f61a20
+--- /dev/null
++++ b/ios/cheats_parse.h
+@@ -0,0 +1,4 @@
++#pragma once
++#import <Foundation/Foundation.h>
++
++NSArray<NSDictionary *> *s2a_cheats_parse(NSString *text);
+diff --git a/ios/cheats_parse.m b/ios/cheats_parse.m
+index f3fa1bd3faf63e21892ab84e87d3a7190cf7d95d..b20b76a21a74e031de4692f6ae4448af01985bd2 100644
+--- a/ios/cheats_parse.m
++++ b/ios/cheats_parse.m
+@@ -1,7 +1,7 @@
+ // 金手指文本解析（面板列条目、导入前校验都用它；只依赖 Foundation，Mac 单测 runtime/tests/t_cheats_parse.m 直接编）。
+ //   规则与服务层 services/S2A.Services/Cheats.cs Parse 一致：[名字] 普通条目，{名字} 主代码，其余非空行是指令；括号不闭合整份回 nil。
+ //   cur / master / lines 必须是 __block：flush 是 block，不加则捕获的是创建那一刻的值（lines 恒为 0），任何文件都解析成 0 条、导入一律报「不是 Atmosphere 格式」（#458）
+-#import <Foundation/Foundation.h>
++#import "cheats_parse.h"
+ #include <ctype.h>
+ 
+ // 写死地址（与 pack/jobs/cheats.py fixed_address 同一规则）：0 / 1 型第 3 位区号非 0、5 型区号非 0 且第 5 位为 0 = 按堆等区起点 + 固定偏移直接寻址，
+@@ -15,7 +15,6 @@ static BOOL fixed_address(NSString *l) {
+     if (t == '5') return s == '0' && m != '0';
+     return NO;
+ }
+-NSArray<NSDictionary *> *s2a_cheats_parse(NSString *text);   // 对外声明在 ios/vpad_cheats.h（那边带 UIKit，这里不引）
+ NSArray<NSDictionary *> *s2a_cheats_parse(NSString *text) {
+     // folder：社区约定的分组标记（11-13，社区金手指库通行写法）：一条只有一行 20000000 = 分组开始（名字是组名）、只有一行 20000001 = 分组结束；
+     //   这两种不改任何东西，面板画成分组标题 / 不画，不当开关（folder 1 = 开始、2 = 结束、0 = 普通条目）
+diff --git a/ios/vpad_cheats.h b/ios/vpad_cheats.h
+index 70241710d6633e9ddfabeab81fd7a44051152ef3..664a40f80f36aabf255f9d90256c61910df4c91a 100644
+--- a/ios/vpad_cheats.h
++++ b/ios/vpad_cheats.h
+@@ -5,5 +5,4 @@
+ void s2a_cheats_present(UIViewController *host, void (^closed)(void));
+ // 金手指页本身（推进别的导航里用，S 级优化组；pushed = YES 时不放「完成」，用导航的返回）
+ UIViewController *s2a_cheats_controller(BOOL pushed);
+-// 纯数据层（单测可编）：解析一份 txt，回 @[@{@"name":…, @"master":@YES/NO}]；方括号 / 花括号不闭合回 nil
+-NSArray<NSDictionary *> *s2a_cheats_parse(NSString *text);
++#import "cheats_parse.h"
+diff --git a/launchers/macos/Tests/input_test.m b/launchers/macos/Tests/input_test.m
+index 5677a7b09c10a7a4bfe8637bfd4d427da209ea5f..8c67e9bc9038f5e8cf914544e4126928d7a6ae89 100644
+--- a/launchers/macos/Tests/input_test.m
++++ b/launchers/macos/Tests/input_test.m
+@@ -50,6 +50,9 @@ void nxgal_window_set_layer(void *layer) {
+ void nxgal_window_set_size(int32_t w, int32_t h) { width = w; height = h; }
+ static int fit_w, fit_h;
+ int s2a_screen_fit(int pw, int ph) { fit_w = pw; fit_h = ph; return 0; }   // 宽屏跟窗口比例（runtime/src/widen.c）：只记前端交出的像素尺寸
++const char *s2a_cheats_dir(void) { return ""; }
++const char *s2a_main_build_id(void) { return ""; }
++uint64_t s2a_program_id(void) { return 0; }
+ int s2a_hud_on(void) { return 0; }   // 开发浮层（runtime/src/hud.c）在这里不测，关着
+ int s2a_hud_text(char *out, size_t n, const s2a_hud_host *h) { (void)h; return snprintf(out, n, "%s", ""); }
+ int s2a_hud_brief(char *out, size_t n) { return snprintf(out, n, "%s", ""); }   // 帧率浮层（macos/perf_brief.m，#2207）在这里不测
+diff --git a/launchers/macos/build.mk b/launchers/macos/build.mk
+index ae63eb43af84cca4550d5ed17bc274072a690a6a..f27201b9de953689b66e19b7154ea27a19142ff7 100644
+--- a/launchers/macos/build.mk
++++ b/launchers/macos/build.mk
+@@ -3,7 +3,7 @@ ifeq ($(S2A_MAC_FRONTEND),1)
+ CFLAGS += -fobjc-arc
+ # 玩家入口：自动玩家缺省关（tests/autoplay/ap_default.h）
+ CFLAGS += -DS2A_MAC_FRONTEND=1
+-HOST_SRCS += macos/heartbeat_mac.c macos/front_mac.m macos/joycon_imu.m macos/hid_pad.m macos/input_guide.m macos/controller_view.m macos/textinput_mac.m macos/perf_brief.m
++HOST_SRCS += macos/heartbeat_mac.c macos/front_mac.m macos/joycon_imu.m macos/hid_pad.m macos/input_guide.m macos/controller_view.m macos/textinput_mac.m macos/perf_brief.m macos/cheat_panel.m ios/cheats_parse.m
+ HOST_SRCS += macos/ns2_controller.c $(wildcard runtime/ns2pro/*.c) runtime/ns2pro/NS2Transport.m
+ # 本地联机·同一 Wi-Fi：共用 iOS 的 Bonjour 发现（只依赖 Foundation），Mac 版权限提示在 macos/lan_permission.m（原先只链 host_main.c 的空实现，Mac 与 iPhone 互相搜不到）
+ HOST_SRCS += ios/ldn_lan.m macos/lan_permission.m
+diff --git a/macos/cheat_panel.h b/macos/cheat_panel.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..95de627939c26a5a8c46d71c59977b85403dd37c
+--- /dev/null
++++ b/macos/cheat_panel.h
+@@ -0,0 +1,7 @@
++#import <AppKit/AppKit.h>
++
++@interface S2ACheatPanel : NSVisualEffectView
++- (instancetype)initWithDirectory:(NSURL *)directory titleID:(uint64_t)titleID buildID:(NSString *)buildID close:(void (^)(void))close;
++- (void)moveBy:(NSInteger)delta;
++- (void)toggleSelection;
++@end
+diff --git a/macos/cheat_panel.m b/macos/cheat_panel.m
+new file mode 100644
+index 0000000000000000000000000000000000000000..f788cb8efa3e9c1d68d4d2886ccbec60005d8c2b
+--- /dev/null
++++ b/macos/cheat_panel.m
+@@ -0,0 +1,247 @@
++#import "cheat_panel.h"
++#import "../ios/cheats_parse.h"
++#import "../runtime/include/s2a_ui_text.h"
++
++static NSString *label(NSString *zh, NSString *en) { return s2a_ui_zh() ? zh : en; }
++
++static NSString *readText(NSURL *url, NSError **error) {
++    return [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:error];
++}
++
++static NSMutableSet *enabledEntries(NSURL *dir, NSError **error) {
++    NSError *failure = nil;
++    NSString *text = readText([dir URLByAppendingPathComponent:@"enabled.txt"], &failure);
++    if (!text && !(failure.code == NSFileReadNoSuchFileError && [failure.domain isEqual:NSCocoaErrorDomain])) {
++        if (error) *error = failure;
++        return nil;
++    }
++    NSMutableSet *entries = [NSMutableSet set];
++    for (NSString *key in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet])
++        if (key.length) [entries addObject:key];
++    return entries;
++}
++
++static NSString *fileBuild(NSString *name, NSString *text) {
++    NSString *first = [[text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet] firstObject];
++    NSRange marker = [first rangeOfString:@"BID=" options:NSCaseInsensitiveSearch];
++    NSString *candidate = marker.location == NSNotFound ? [name componentsSeparatedByString:@"."].firstObject
++                                                        : [first substringFromIndex:NSMaxRange(marker)];
++    if (candidate.length < 16 || (marker.location == NSNotFound && candidate.length != 16)) return nil;
++    NSString *bid = [[candidate substringToIndex:16] uppercaseString];
++    NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789ABCDEF"] invertedSet];
++    return [bid rangeOfCharacterFromSet:invalid].location == NSNotFound ? bid : nil;
++}
++
++@interface S2ACheatPanel () <NSTableViewDataSource, NSTableViewDelegate>
++@end
++@implementation S2ACheatPanel {
++    NSURL *_dir;
++    NSString *_bid;
++    NSArray<NSDictionary *> *_rows;
++    NSDictionary *_statuses;
++    NSSet *_enabled;
++    NSTableView *_table;
++    NSTextField *_message;
++    NSTimer *_timer;
++    id _keyMonitor;
++    void (^_close)(void);
++}
++
++- (instancetype)initWithDirectory:(NSURL *)directory titleID:(uint64_t)titleID buildID:(NSString *)buildID close:(void (^)(void))close {
++    if (!(self = [super initWithFrame:NSZeroRect])) return nil;
++    _dir = directory;
++    _bid = buildID.uppercaseString;
++    _close = [close copy];
++    self.material = NSVisualEffectMaterialHUDWindow;
++    self.blendingMode = NSVisualEffectBlendingModeWithinWindow;
++    self.state = NSVisualEffectStateActive;
++    self.wantsLayer = YES;
++    self.layer.cornerRadius = 10;
++    self.layer.masksToBounds = YES;
++    self.accessibilityIdentifier = @"cheats.panel";
++
++    NSTextField *title = [NSTextField labelWithString:label(@"金手指", @"Cheats")];
++    title.font = [NSFont boldSystemFontOfSize:16];
++    NSButton *dismiss = [NSButton buttonWithTitle:label(@"关闭", @"Close") target:self action:@selector(closePanel:)];
++    dismiss.refusesFirstResponder = YES;
++    NSString *identity = [NSString stringWithFormat:@"%016llX   %@", (unsigned long long)titleID, _bid];
++    NSTextField *version = [NSTextField labelWithString:identity];
++    version.font = [NSFont monospacedSystemFontOfSize:10 weight:NSFontWeightRegular];
++    _message = [NSTextField labelWithString:@""];
++    _message.lineBreakMode = NSLineBreakByTruncatingTail;
++
++    _table = [NSTableView new];
++    _table.headerView = nil;
++    _table.rowHeight = 27;
++    _table.style = NSTableViewStylePlain;
++    _table.dataSource = self;
++    _table.delegate = self;
++    _table.accessibilityIdentifier = @"cheats.list";
++    NSTableColumn *entry = [[NSTableColumn alloc] initWithIdentifier:@"entry"];
++    entry.resizingMask = NSTableColumnAutoresizingMask;
++    entry.width = 290;
++    [_table addTableColumn:entry];
++    NSTableColumn *status = [[NSTableColumn alloc] initWithIdentifier:@"status"];
++    status.width = 125; status.resizingMask = NSTableColumnNoResizing;
++    [_table addTableColumn:status];
++    NSScrollView *scroll = [NSScrollView new];
++    scroll.hasVerticalScroller = YES;
++    scroll.documentView = _table;
++    for (NSView *v in @[title, dismiss, version, scroll, _message]) {
++        v.translatesAutoresizingMaskIntoConstraints = NO;
++        [self addSubview:v];
++    }
++    [NSLayoutConstraint activateConstraints:@[
++        [title.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:12],
++        [title.topAnchor constraintEqualToAnchor:self.topAnchor constant:12],
++        [dismiss.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-10],
++        [dismiss.centerYAnchor constraintEqualToAnchor:title.centerYAnchor],
++        [version.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
++        [version.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:4],
++        [scroll.topAnchor constraintEqualToAnchor:version.bottomAnchor constant:8],
++        [scroll.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
++        [scroll.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
++        [_message.leadingAnchor constraintEqualToAnchor:title.leadingAnchor],
++        [_message.trailingAnchor constraintEqualToAnchor:dismiss.trailingAnchor],
++        [_message.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:4],
++        [_message.bottomAnchor constraintEqualToAnchor:self.bottomAnchor constant:-6]
++    ]];
++    [self loadEntries];
++    [self refreshStatus];
++    [self moveBy:1];
++    return self;
++}
++
++- (void)viewDidMoveToSuperview {
++    [super viewDidMoveToSuperview];
++    [_timer invalidate]; _timer = nil;
++    if (_keyMonitor) { [NSEvent removeMonitor:_keyMonitor]; _keyMonitor = nil; }
++    if (!self.superview) return;
++    __weak S2ACheatPanel *weakSelf = self;
++    _keyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown | NSEventMaskKeyUp handler:^NSEvent *(NSEvent *event) {
++        S2ACheatPanel *panel = weakSelf;
++        if (!panel || event.window != panel.window || panel.window.attachedSheet) return event;
++        if (event.modifierFlags & NSEventModifierFlagCommand) return event;
++        if (event.keyCode == 6 && (event.modifierFlags & NSEventModifierFlagOption)) return event;
++        if (event.type == NSEventTypeKeyDown) {
++            switch (event.keyCode) {
++                case 53: [panel closePanel:nil]; break;
++                case 126: [panel moveBy:-1]; break;
++                case 125: [panel moveBy:1]; break;
++                case 36: case 49: if (!event.isARepeat) [panel toggleSelection]; break;
++            }
++        }
++        return nil;
++    }];
++    _timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { [weakSelf refreshStatus]; }];
++    [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
++}
++- (void)closePanel:(id)sender { _close(); }
++
++- (void)loadEntries {
++    NSMutableArray *rows = [NSMutableArray array];
++    NSError *error = nil;
++    NSArray *files = _dir ? [NSFileManager.defaultManager contentsOfDirectoryAtPath:_dir.path error:&error] : nil;
++    for (NSString *file in [files sortedArrayUsingSelector:@selector(localizedStandardCompare:)]) {
++        if (![file.pathExtension.lowercaseString isEqual:@"txt"] || [file hasPrefix:@"_"] || [file hasPrefix:@"."] ||
++            [file isEqual:@"enabled.txt"] || [file isEqual:@"status.txt"]) continue;
++        NSString *text = readText([_dir URLByAppendingPathComponent:file], NULL);
++        if (!text) continue;
++        NSString *want = fileBuild(file, text);
++        BOOL mismatch = want && _bid.length && ![_bid hasPrefix:want];
++        NSArray *entries = s2a_cheats_parse(text);
++        if (!entries.count) continue;
++        [rows addObject:@{@"label": file}];
++        NSMutableSet *seen = [NSMutableSet set];
++        for (NSDictionary *entry in entries) {
++            if ([entry[@"master"] boolValue]) continue;
++            NSString *name = entry[@"name"];
++            NSInteger folder = [entry[@"folder"] integerValue];
++            if (folder == 1) [rows addObject:@{@"label": name}];
++            if (folder || [seen containsObject:name]) continue;
++            [seen addObject:name];
++            [rows addObject:@{@"label": name, @"key": [NSString stringWithFormat:@"%@/%@", file, name], @"mismatch": @(mismatch)}];
++        }
++    }
++    _rows = rows;
++    [_table reloadData];
++    if (error) _message.stringValue = error.localizedDescription;
++    else if (!rows.count) _message.stringValue = label(@"这款游戏没有金手指条目", @"No cheats for this game");
++}
++
++- (void)refreshStatus {
++    if (!_dir) return;
++    NSSet *enabled = enabledEntries(_dir, NULL) ?: [NSSet set];
++    NSMutableDictionary *status = [NSMutableDictionary dictionary];
++    NSString *text = readText([_dir URLByAppendingPathComponent:@"status.txt"], NULL);
++    for (NSString *line in [text componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet]) {
++        NSRange tab = [line rangeOfString:@"\t"];
++        if (tab.location != NSNotFound) status[[line substringToIndex:tab.location]] = [line substringFromIndex:NSMaxRange(tab)];
++    }
++    if ([_enabled isEqual:enabled] && [_statuses isEqual:status]) return;
++    _enabled = enabled; _statuses = status;
++    NSInteger selection = _table.selectedRow;
++    [_table reloadData];
++    if (selection >= 0) [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:selection] byExtendingSelection:NO];
++}
++
++- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return _rows.count; }
++- (BOOL)tableView:(NSTableView *)table shouldSelectRow:(NSInteger)row { return _rows[row][@"key"] != nil; }
++- (NSView *)tableView:(NSTableView *)table viewForTableColumn:(NSTableColumn *)column row:(NSInteger)n {
++    NSDictionary *row = _rows[n];
++    NSString *key = row[@"key"];
++    BOOL on = key && [_enabled containsObject:key];
++    BOOL mismatch = [row[@"mismatch"] boolValue];
++    if ([column.identifier isEqual:@"status"]) {
++        NSString *state = key ? _statuses[key] : nil;
++        if (mismatch) state = label(@"版本不符", @"Build mismatch");
++        else if (on && (!state || [state isEqual:@"关"])) state = label(@"等待重载", @"Waiting for reload");
++        else if (key && !state) state = label(@"未开启", @"Off");
++        return [NSTextField labelWithString:state ?: @""];
++    }
++    if (!key) {
++        NSTextField *header = [NSTextField labelWithString:row[@"label"]];
++        header.font = [NSFont boldSystemFontOfSize:12]; header.toolTip = header.stringValue;
++        return header;
++    }
++    NSButton *button = [NSButton checkboxWithTitle:row[@"label"] target:self action:@selector(toggleRow:)];
++    button.state = on ? NSControlStateValueOn : NSControlStateValueOff;
++    button.enabled = on || !mismatch;
++    button.tag = n; button.refusesFirstResponder = YES;
++    button.lineBreakMode = NSLineBreakByTruncatingTail; button.toolTip = row[@"label"];
++    return button;
++}
++- (void)moveBy:(NSInteger)delta {
++    NSInteger n = _table.selectedRow;
++    if (n < 0 && delta < 0) n = _rows.count;
++    for (n += delta; n >= 0 && n < (NSInteger)_rows.count; n += delta) {
++        if (!_rows[n][@"key"]) continue;
++        [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:n] byExtendingSelection:NO];
++        [_table scrollRowToVisible:n]; return;
++    }
++}
++- (void)toggleRow:(NSButton *)button {
++    [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:button.tag] byExtendingSelection:NO];
++    [self toggleSelection];
++}
++- (void)toggleSelection {
++    NSInteger n = _table.selectedRow;
++    if (n < 0 || n >= (NSInteger)_rows.count) return;
++    NSDictionary *row = _rows[n];
++    NSString *key = row[@"key"];
++    if (!key) return;
++    NSError *error = nil;
++    NSMutableSet *entries = enabledEntries(_dir, &error);
++    if (entries) {
++        if ([entries containsObject:key]) [entries removeObject:key];
++        else if ([row[@"mismatch"] boolValue]) return;
++        else [entries addObject:key];
++        NSString *body = [[[entries allObjects] sortedArrayUsingSelector:@selector(compare:)] componentsJoinedByString:@"\n"];
++        if (body.length) body = [body stringByAppendingString:@"\n"];
++        [body writeToURL:[_dir URLByAppendingPathComponent:@"enabled.txt"] atomically:YES encoding:NSUTF8StringEncoding error:&error];
++    }
++    _message.stringValue = error.localizedDescription ?: @"";
++    _enabled = nil;
++    [self refreshStatus];
++}
++@end
+diff --git a/macos/front_mac.m b/macos/front_mac.m
+index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..14e67003fff270caa4b7c34b696ff5e84bf42241 100644
+--- a/macos/front_mac.m
++++ b/macos/front_mac.m
+@@ -44,6 +44,8 @@
+ #include "../runtime/include/s2a_gfx_mode.h"
+ #include "../runtime/include/s2a_hud.h"
+ #import "perf_brief.h"
++#import "cheat_panel.h"
++#include "../runtime/include/s2a_native.h"
+ #include "../runtime/include/s2a_home_quit.h"
+ #include "../runtime/include/s2a_mac_focus.h"
+ #include "../runtime/include/s2a_ui_text.h"
+@@ -651,8 +653,14 @@ static void sample_motion(GCExtendedGamepad *pad) {
+ }
+ // 实体手柄退出游戏（#276）：决策在 runtime/include/s2a_home_quit.h，界面（提示条、失焦、退出）在 S2AMacDelegate 后面的 home_quit_ui
+ static s2a_hq_state g_hq;
++static S2ACheatPanel *cheat_panel;
++static BOOL cheat_wait_release;
++static uint32_t cheat_previous;
++static void close_cheats(void);
++static BOOL cheats_own_input(void) { return cheat_panel != nil || cheat_wait_release; }
++
+ // 静音标记跟随 focused / 退出确认条就地刷新（都在主线程）：失焦 / 开条那一拍就生效，不等下一轮 120Hz 定时采样
+-static void input_mute_refresh(void) { atomic_store(&input_muted, !pads_live() || g_hq.open); }
++static void input_mute_refresh(void) { atomic_store(&input_muted, !pads_live() || g_hq.open || cheats_own_input()); }
+ static void home_quit_ui(s2a_hq_action action);
+ static void sample_home_quit(GCExtendedGamepad *pad) {
+     if (!pad) return;
+@@ -1430,10 +1438,11 @@ static void sample_input(void) {
+     GCExtendedGamepad *lead = pads_live() && pad_owner[0].extendedGamepad ? pad_owner[0].extendedGamepad : active;
+     sample_motion(lead);
+     if (lead) rumble_select(lead.controller);   // 失焦不换会话：切回来同一个手柄接着震
+-    if (focused) sample_home_quit(lead);
++    if (focused && !cheats_own_input()) sample_home_quit(lead);
+     // 失焦 / 退出确认条打开：照旧不喂输入（发一份全零）。手柄槽位仍然要扫，否则窗口一失焦服务层就以为只剩 1 只手柄，会把玩家 2 的格子拆掉
+     //   关了「切到别的窗口时暂停」：失焦只清键盘 / 鼠标（kbd_muted），手柄照常（muted 只看 pads_live）
+-    BOOL muted = !pads_live() || g_hq.open, kbd_muted = !focused || g_hq.open;
++    BOOL overlayMuted = g_hq.open || cheats_own_input();
++    BOOL muted = !pads_live() || overlayMuted, kbd_muted = !focused || overlayMuted;
+     // 键盘 / 鼠标映射：键盘分配成一位玩家时照它那位的键位（顺序表第 i 位 = 玩家 i+1，玩家 2–4 的映射在 player_config_maps[0..2]）；
+     //   没分配（并进槽 0 = 玩家 1）就照全局那份
+     NSDictionary *kbd_cfg = config;
+@@ -1632,7 +1641,10 @@ static void sample_input(void) {
+         }
+     }
+     for (int i = 0; i < S2A_MAX_PADS; i++) if (pad_id[i] != next_id[i]) pad_id[i] = next_id[i];
+-    s2a_mac_player_sheet_sample(sheet_buttons);
++    uint32_t cheatButtons = slot_buttons[0] & (3u | (1u << 13) | (1u << 15));
++    uint32_t cheatPressed = cheatButtons & ~cheat_previous;
++    cheat_previous = cheatButtons;
++    if (!cheats_own_input()) s2a_mac_player_sheet_sample(sheet_buttons);
+     int ns2_style[NS2_RELAY_PLAYERS] = {0};   // 玩家 2 起的单只 Joy-Con 照它占的那一格的样式整形（下一拍读时用；没占格 = 转横握）
+     for (int i = 0; i < S2A_MAX_PADS; i++) for (int p = 0; p < NS2_RELAY_PLAYERS; p++) if (pad_id[i] == &ns2_slot_id[p]) ns2_style[p] = atomic_load(&g_slot_style[i]);
+     for (int p = 0; p < NS2_RELAY_PLAYERS; p++) s2a_mac_ns2_set_player_style(p, ns2_style[p]);   // 玩家 0 没占格（0）时照游戏给 P1 的样式
+@@ -1686,6 +1698,15 @@ static void sample_input(void) {
+     publish_keyboard(kbd_muted);   // R5：键盘区原始键态（先落键态再唤醒，泵醒来读到同一拍）
+     pthread_mutex_unlock(&g_compose_mu);
+     face_overlay_update(pad_owner[0], primary_chord, primary_available && !muted);
++    // Consume the release frame too. The fast path resumes on the following sample.
++    if (cheat_wait_release) {
++        if (!cheatButtons) cheat_wait_release = NO;
++    } else if (cheat_panel && focused && !g_hq.open && !cheat_panel.window.attachedSheet) {
++        if (cheatPressed & 2u) close_cheats();
++        else if (cheatPressed & 1u) [cheat_panel toggleSelection];
++        else if (cheatPressed & (1u << 13)) [cheat_panel moveBy:-1];
++        else if (cheatPressed & (1u << 15)) [cheat_panel moveBy:1];
++    }
+ }
+ // Switch 2 Pro 输入事件化（11-12 延迟管线调研，同 A2 的事件直达）：ns2_controller.c 的报文线程
+ //   （直连传输回调 / 通道读线程）发现快照变化就调这里。此前 NS2 输入靠 120Hz 主线程定时器拉取快照，
+@@ -1947,6 +1968,7 @@ - (void)flagsChanged:(NSEvent *)e {
+     sample_input();
+ }
+ - (void)mouseDown:(NSEvent *)e {
++    if (cheats_own_input()) return;
+     if (e.buttonNumber == 0 && !mouse_captured && focused && left_click_touches()) {   // 先于视角锁定：游戏声明触屏配置 + 缺省键位时左键让给触屏
+         touch_begin(self.bounds.size, self.window.backingScaleFactor ?: 1, [self convertPoint:e.locationInWindow fromView:nil]); return;
+     }
+@@ -2054,6 +2076,14 @@ @interface S2AMacDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, N
+ @property NSRect windowedFrame;   // 进全屏前的窗口位置大小，退全屏时放回
+ @end
+ static __weak S2AMacDelegate *g_delegate;
++
++static void close_cheats(void) {
++    cheat_wait_release = YES;
++    [cheat_panel removeFromSuperview];
++    cheat_panel = nil;
++    input_mute_refresh();
++    [g_delegate.window makeFirstResponder:g_delegate.window.contentView];
++}
+ // 档位梯子压回 30 帧 / 放开（runtime/src/qladder_host.c 调，任意线程；runtime/src/fps.c 弱定义）：#1688 原先 Mac 不提示，玩家只看到帧率补丁「全关」、以为 60 帧开关没用。
+ //   压回时横幅说清原因、带「再试 60 帧」（s2a_ql_retry60，梯子下一帧回 60 帧档）；横幅被别的提示占着就 5 秒后再试
+ void s2a_ql_retry60(void);
+@@ -2239,6 +2269,31 @@ - (void)snapRestore:(id)sender {
+ }
+ - (void)toggleFullScreenItem:(id)sender { (void)sender; fullscreen_toggle(self.window); }
+ // 帧率浮层（#2207，perf_brief.m）：偏好 S2APerfHUD 开关（跨局记住，与 iPhone 齿轮「性能浮层」同一个键）、S2APerfHUDMem 帧率旁带内存（缺省只看帧率）
++- (void)toggleCheats:(id)sender {
++    if (cheat_panel) { close_cheats(); return; }
++    if (g_hq.open || self.window.attachedSheet) return;
++    const char *path = s2a_cheats_dir();
++    const char *bid = s2a_main_build_id();
++    NSURL *directory = path && *path ? [NSURL fileURLWithPath:@(path) isDirectory:YES] : nil;
++    cheat_panel = [[S2ACheatPanel alloc] initWithDirectory:directory titleID:s2a_program_id()
++                                                  buildID:bid ? @(bid) : @"" close:^{ close_cheats(); }];
++    cheat_wait_release = YES;
++    input_mute_refresh();
++    esc_hold_cancel();
++    set_mouse_capture(NO);
++    reset_input();
++    NSView *host = self.window.contentView;
++    cheat_panel.translatesAutoresizingMaskIntoConstraints = NO;
++    [host addSubview:cheat_panel];
++    NSLayoutConstraint *width = [cheat_panel.widthAnchor constraintEqualToConstant:450];
++    width.priority = NSLayoutPriorityDefaultHigh;
++    [NSLayoutConstraint activateConstraints:@[
++        width, [cheat_panel.leadingAnchor constraintGreaterThanOrEqualToAnchor:host.leadingAnchor constant:8],
++        [cheat_panel.trailingAnchor constraintEqualToAnchor:host.trailingAnchor constant:-8],
++        [cheat_panel.topAnchor constraintEqualToAnchor:host.topAnchor constant:8],
++        [cheat_panel.bottomAnchor constraintEqualToAnchor:host.bottomAnchor constant:-8]
++    ]];
++}
+ - (void)perfApply { NSUserDefaults *d = NSUserDefaults.standardUserDefaults; s2a_perf_brief_apply(self.window.contentView, [d boolForKey:@"S2APerfHUD"], [d boolForKey:@"S2APerfHUDMem"]); }
+ - (void)togglePerfItem:(id)sender { (void)sender; NSUserDefaults *d = NSUserDefaults.standardUserDefaults; [d setBool:![d boolForKey:@"S2APerfHUD"] forKey:@"S2APerfHUD"]; [self perfApply]; }
+ - (void)togglePerfMemItem:(id)sender { (void)sender; NSUserDefaults *d = NSUserDefaults.standardUserDefaults; [d setBool:![d boolForKey:@"S2APerfHUDMem"] forKey:@"S2APerfHUDMem"]; [self perfApply]; }
+@@ -2246,6 +2301,10 @@ - (BOOL)validateMenuItem:(NSMenuItem *)item {
+     NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+     if (item.action == @selector(togglePerfItem:)) item.state = [d boolForKey:@"S2APerfHUD"] ? NSControlStateValueOn : NSControlStateValueOff;
+     if (item.action == @selector(togglePerfMemItem:)) { item.state = [d boolForKey:@"S2APerfHUDMem"] ? NSControlStateValueOn : NSControlStateValueOff; return [d boolForKey:@"S2APerfHUD"]; }   // 浮层关着时不可选
++    if (item.action == @selector(toggleCheats:)) {
++        item.state = cheat_panel ? NSControlStateValueOn : NSControlStateValueOff;
++        return !g_hq.open && !self.window.attachedSheet;
++    }
+     if (item.action == @selector(toggleFullScreenItem:))
+         item.title = window_fullscreen(self.window) ? (s2a_ui_zh() ? @"退出全屏幕" : @"Exit Full Screen") : (s2a_ui_zh() ? @"进入全屏幕" : @"Enter Full Screen");
+     return YES;
+@@ -2392,6 +2451,8 @@ void s2a_front_run(void (*guest_main)(void)) {
+         NSMenuItem *escHint = [viewMenu addItemWithTitle:s2a_ui_zh() ? @"全屏时 Esc 退出（Esc 映射了游戏按键时按住 1 秒）" : @"In full screen, Esc exits (hold 1 s if Esc is mapped to a game button)" action:NULL keyEquivalent:@""];
+         escHint.enabled = NO;
+         [viewMenu addItem:NSMenuItem.separatorItem];
++        NSMenuItem *cheats = [viewMenu addItemWithTitle:s2a_ui_zh() ? @"金手指" : @"Cheats" action:@selector(toggleCheats:) keyEquivalent:@"z"];
++        cheats.keyEquivalentModifierMask = NSEventModifierFlagOption; cheats.target = delegate;
+         NSMenuItem *perf = [viewMenu addItemWithTitle:s2a_ui_zh() ? @"显示帧率" : @"Show Frame Rate" action:@selector(togglePerfItem:) keyEquivalent:@"p"];
+         perf.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand; perf.target = delegate;
+         [viewMenu addItemWithTitle:s2a_ui_zh() ? @"帧率旁显示内存占用" : @"Show Memory Use Next to Frame Rate" action:@selector(togglePerfMemItem:) keyEquivalent:@""].target = delegate;
+diff --git a/tests/macos_native_input_test.sh b/tests/macos_native_input_test.sh
+index 32885f79b9be8231204f9fe8b35d799eacc9d104..5e4cfcb31b1fd426e5ebe702596ed5f7d6092430 100755
+--- a/tests/macos_native_input_test.sh
++++ b/tests/macos_native_input_test.sh
+@@ -14,7 +14,7 @@ export CLANG_MODULE_CACHE_PATH="$T/clang-cache"
+ xcrun clang -fobjc-arc -O2 -Wall -Wextra -Wno-unused-parameter -Iruntime/include -Iios \
+   launchers/macos/Tests/input_test.m runtime/src/input_config.c runtime/src/pad.c ios/input_config.m -o "$T/input" \
+   macos/ns2_controller.c macos/joycon_imu.m macos/hid_pad.m runtime/ns2pro/*.c runtime/ns2pro/NS2Transport.m -Iruntime/ns2pro/include \
+-  macos/textinput_mac.m runtime/src/text_input.c macos/perf_brief.m \
++  macos/textinput_mac.m runtime/src/text_input.c macos/perf_brief.m macos/cheat_panel.m ios/cheats_parse.m \
+   -framework AppKit -framework CoreGraphics -framework GameController -framework CoreHaptics -framework QuartzCore -framework CoreBluetooth -framework IOKit
+ "$T/input"
+ # 系统键盘桥接 Mac 端（textinput_mac.m + runtime/src/text_input.c）：真起 AppKit 表单，程序代填字 / 点按钮核回调
