@@ -71,7 +71,7 @@ index 70241710d6633e9ddfabeab81fd7a44051152ef3..664a40f80f36aabf255f9d90256c6191
 -NSArray<NSDictionary *> *s2a_cheats_parse(NSString *text);
 +#import "cheats_parse.h"
 diff --git a/launchers/macos/Tests/input_test.m b/launchers/macos/Tests/input_test.m
-index 5677a7b09c10a7a4bfe8637bfd4d427da209ea5f..d1c898a51b6365cacf500f8af5f2933a0cf9f3e9 100644
+index 5677a7b09c10a7a4bfe8637bfd4d427da209ea5f..d252227e6850de90df2d691442ebf627a03d3afd 100644
 --- a/launchers/macos/Tests/input_test.m
 +++ b/launchers/macos/Tests/input_test.m
 @@ -50,6 +50,9 @@ void nxgal_window_set_layer(void *layer) {
@@ -84,7 +84,7 @@ index 5677a7b09c10a7a4bfe8637bfd4d427da209ea5f..d1c898a51b6365cacf500f8af5f2933a
  int s2a_hud_on(void) { return 0; }   // 开发浮层（runtime/src/hud.c）在这里不测，关着
  int s2a_hud_text(char *out, size_t n, const s2a_hud_host *h) { (void)h; return snprintf(out, n, "%s", ""); }
  int s2a_hud_brief(char *out, size_t n) { return snprintf(out, n, "%s", ""); }   // 帧率浮层（macos/perf_brief.m，#2207）在这里不测
-@@ -69,6 +72,29 @@ int nxgal_present_frame(int32_t *w, int32_t *h, float *ax, float *ay, int32_t *s
+@@ -69,6 +72,60 @@ int nxgal_present_frame(int32_t *w, int32_t *h, float *ax, float *ay, int32_t *s
  int s2a_screen_w(void) { return fake_screen_w; }
  int s2a_screen_h(void) { return fake_screen_h; }
  static void expect(int ok, const char *what) { if (!ok) { fprintf(stderr, "FAIL: %s\n", what); exit(1); } }
@@ -111,14 +111,46 @@ index 5677a7b09c10a7a4bfe8637bfd4d427da209ea5f..d1c898a51b6365cacf500f8af5f2933a
 +    expect(cheat_panel == opened, "repeat and key up leave the panel open");
 +    expect(![delegate routeCheatKey:down] && !cheat_panel, "second Option-Z closes the panel");
 +}
++static void test_cheat_navigation(void) {
++    NSURL *dir = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString]];
++    expect([NSFileManager.defaultManager createDirectoryAtURL:dir withIntermediateDirectories:NO attributes:nil error:nil],
++           "create navigation fixture directory");
++    NSMutableString *entries = [NSMutableString string];
++    for (int i = 0; i < 12; i++) [entries appendFormat:@"[Entry %d]\n40000000 00000000 00000000\n", i];
++    expect([entries writeToURL:[dir URLByAppendingPathComponent:@"entries.txt"] atomically:YES encoding:NSUTF8StringEncoding error:nil],
++           "write navigation fixture");
++    S2ACheatPanel *panel = [[S2ACheatPanel alloc] initWithDirectory:dir titleID:1 buildID:@"" close:^{}];
++    NSTableView *table = nil;
++    for (NSView *child in panel.subviews) if ([child isKindOfClass:NSScrollView.class]) table = ((NSScrollView *)child).documentView;
++    expect(table != nil && table.selectedRow == 1, "first entry selected after the file heading");
++    [panel navigateHeld:1 atTime:0];
++    [panel navigateHeld:1 atTime:0.25];
++    expect(table.selectedRow == 2, "tap moves immediately and waits before repeating");
++    [panel navigateHeld:1 atTime:0.27];
++    [panel navigateHeld:1 atTime:0.34];
++    expect(table.selectedRow == 4, "held direction advances repeatedly");
++    [panel navigateHeld:1 atTime:1.05];
++    [panel navigateHeld:1 atTime:1.09];
++    expect(table.selectedRow == 6, "long hold accelerates without catching up missed frames");
++    [panel navigateHeld:-1 atTime:1.10];
++    [panel navigateHeld:0 atTime:1.11];
++    [panel navigateHeld:0 atTime:1.9];
++    expect(table.selectedRow == 5, "reversal is immediate and release stops navigation");
++    [panel toggleSelection];
++    expect(table.selectedRow == 5, "status refresh preserves the selection");
++    [panel navigateHeld:-1 atTime:1.91];
++    expect(table.selectedRow == 4, "a fresh tap moves immediately after release");
++    [NSFileManager.defaultManager removeItemAtURL:dir error:nil];
++}
  static uint64_t g_fake_mouse_ns;   // #2131 鼠标时间窗的假时钟
  static uint64_t fake_mouse_now(void) { return g_fake_mouse_ns; }
  static void expectf(int ok, const char *fmt, ...) { if (!ok) { va_list a; va_start(a, fmt); fputs("FAIL: ", stderr); vfprintf(stderr, fmt, a); fputc('\n', stderr); va_end(a); exit(1); } }
-@@ -1972,6 +1998,7 @@ int main(int argc, const char **argv) {
+@@ -1972,6 +2029,8 @@ int main(int argc, const char **argv) {
          view.wantsLayer = YES; view.layer = [CAMetalLayer layer]; [view layout];
          expect(width == 640 && height == 360, "view publishes native pixel size");
          expect(fit_w == 640 && fit_h == 360, "view hands the same pixel size to the widen screen (P1-83: the window's aspect follows)");
 +        test_cheat_shortcut();
++        test_cheat_navigation();
          puts("Mac input/guide: mappings, identity, snapshots and graphics-mode layer checks passed");
      }
      return 0;
@@ -137,7 +169,7 @@ index ae63eb43af84cca4550d5ed17bc274072a690a6a..f27201b9de953689b66e19b7154ea27a
  HOST_SRCS += ios/ldn_lan.m macos/lan_permission.m
 diff --git a/macos/cheat_panel.h b/macos/cheat_panel.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..7946391fa09900e3ed1966840008a55804b86b0d
+index 0000000000000000000000000000000000000000..107ea15b7a0dcb9cec7d6dfb633c68b3ac57ab59
 --- /dev/null
 +++ b/macos/cheat_panel.h
 @@ -0,0 +1,8 @@
@@ -146,15 +178,15 @@ index 0000000000000000000000000000000000000000..7946391fa09900e3ed1966840008a558
 +@interface S2ACheatPanel : NSVisualEffectView
 +- (instancetype)initWithDirectory:(NSURL *)directory titleID:(uint64_t)titleID buildID:(NSString *)buildID close:(void (^)(void))close;
 +- (void)handleKeyDown:(NSEvent *)event;
-+- (void)moveBy:(NSInteger)delta;
++- (void)navigateHeld:(NSInteger)direction atTime:(NSTimeInterval)now;
 +- (void)toggleSelection;
 +@end
 diff --git a/macos/cheat_panel.m b/macos/cheat_panel.m
 new file mode 100644
-index 0000000000000000000000000000000000000000..9b6f20c9a47a27ff111ccac9ea07bb7a32ae7524
+index 0000000000000000000000000000000000000000..edd9c4440d6e92e6df4b91fcaef1df14007156a6
 --- /dev/null
 +++ b/macos/cheat_panel.m
-@@ -0,0 +1,238 @@
+@@ -0,0 +1,257 @@
 +#import "cheat_panel.h"
 +#import "../ios/cheats_parse.h"
 +#import "../runtime/include/s2a_ui_text.h"
@@ -200,6 +232,8 @@ index 0000000000000000000000000000000000000000..9b6f20c9a47a27ff111ccac9ea07bb7a
 +    NSTableView *_table;
 +    NSTextField *_message;
 +    NSTimer *_timer;
++    NSInteger _heldDirection;
++    NSTimeInterval _heldSince, _nextMove;
 +    void (^_close)(void);
 +}
 +
@@ -273,7 +307,7 @@ index 0000000000000000000000000000000000000000..9b6f20c9a47a27ff111ccac9ea07bb7a
 +    [_timer invalidate]; _timer = nil;
 +    if (!self.superview) return;
 +    __weak S2ACheatPanel *weakSelf = self;
-+    _timer = [NSTimer timerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *t) { [weakSelf refreshStatus]; }];
++    _timer = [NSTimer timerWithTimeInterval:0.15 repeats:YES block:^(NSTimer *t) { [weakSelf refreshStatus]; }];
 +    [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
 +}
 +- (void)handleKeyDown:(NSEvent *)event {
@@ -327,10 +361,17 @@ index 0000000000000000000000000000000000000000..9b6f20c9a47a27ff111ccac9ea07bb7a
 +        if (tab.location != NSNotFound) status[[line substringToIndex:tab.location]] = [line substringFromIndex:NSMaxRange(tab)];
 +    }
 +    if ([_enabled isEqual:enabled] && [_statuses isEqual:status]) return;
++    NSMutableIndexSet *changed = [NSMutableIndexSet indexSet];
++    for (NSUInteger n = 0; n < _rows.count; n++) {
++        NSString *key = _rows[n][@"key"];
++        if (!key) continue;
++        NSString *before = _statuses[key], *after = status[key];
++        if ([_enabled containsObject:key] != [enabled containsObject:key] ||
++            (before != after && ![before isEqual:after])) [changed addIndex:n];
++    }
 +    _enabled = enabled; _statuses = status;
-+    NSInteger selection = _table.selectedRow;
-+    [_table reloadData];
-+    if (selection >= 0) [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:selection] byExtendingSelection:NO];
++    if (changed.count) [_table reloadDataForRowIndexes:changed
++        columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, _table.numberOfColumns)]];
 +}
 +
 +- (NSInteger)numberOfRowsInTableView:(NSTableView *)table { return _rows.count; }
@@ -358,6 +399,17 @@ index 0000000000000000000000000000000000000000..9b6f20c9a47a27ff111ccac9ea07bb7a
 +    button.tag = n; button.refusesFirstResponder = YES;
 +    button.lineBreakMode = NSLineBreakByTruncatingTail; button.toolTip = row[@"label"];
 +    return button;
++}
++- (void)navigateHeld:(NSInteger)direction atTime:(NSTimeInterval)now {
++    if (direction != _heldDirection) {
++        _heldDirection = direction;
++        _heldSince = now;
++        _nextMove = now + 0.26;
++    } else {
++        if (!direction || now < _nextMove) return;
++        _nextMove = now + (now - _heldSince < 1.0 ? 0.065 : 0.035);
++    }
++    if (direction) [self moveBy:direction];
 +}
 +- (void)moveBy:(NSInteger)delta {
 +    NSInteger n = _table.selectedRow;
@@ -389,12 +441,11 @@ index 0000000000000000000000000000000000000000..9b6f20c9a47a27ff111ccac9ea07bb7a
 +        [body writeToURL:[_dir URLByAppendingPathComponent:@"enabled.txt"] atomically:YES encoding:NSUTF8StringEncoding error:&error];
 +    }
 +    _message.stringValue = error.localizedDescription ?: @"";
-+    _enabled = nil;
 +    [self refreshStatus];
 +}
 +@end
 diff --git a/macos/front_mac.m b/macos/front_mac.m
-index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4cebf733b41a 100644
+index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..a9aca51c4365e526a5a47fd888b0c4e546aba0ac 100644
 --- a/macos/front_mac.m
 +++ b/macos/front_mac.m
 @@ -44,6 +44,8 @@
@@ -448,23 +499,24 @@ index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4ceb
      int ns2_style[NS2_RELAY_PLAYERS] = {0};   // 玩家 2 起的单只 Joy-Con 照它占的那一格的样式整形（下一拍读时用；没占格 = 转横握）
      for (int i = 0; i < S2A_MAX_PADS; i++) for (int p = 0; p < NS2_RELAY_PLAYERS; p++) if (pad_id[i] == &ns2_slot_id[p]) ns2_style[p] = atomic_load(&g_slot_style[i]);
      for (int p = 0; p < NS2_RELAY_PLAYERS; p++) s2a_mac_ns2_set_player_style(p, ns2_style[p]);   // 玩家 0 没占格（0）时照游戏给 P1 的样式
-@@ -1686,6 +1698,15 @@ static void sample_input(void) {
+@@ -1686,6 +1698,16 @@ static void sample_input(void) {
      publish_keyboard(kbd_muted);   // R5：键盘区原始键态（先落键态再唤醒，泵醒来读到同一拍）
      pthread_mutex_unlock(&g_compose_mu);
      face_overlay_update(pad_owner[0], primary_chord, primary_available && !muted);
 +    // Consume the release frame too. The fast path resumes on the following sample.
++    NSInteger cheatDirection = 0;
 +    if (cheat_wait_release) {
 +        if (!cheatButtons) cheat_wait_release = NO;
 +    } else if (cheat_panel && focused && !g_hq.open && !cheat_panel.window.attachedSheet) {
 +        if (cheatPressed & 2u) close_cheats();
 +        else if (cheatPressed & 1u) [cheat_panel toggleSelection];
-+        else if (cheatPressed & (1u << 13)) [cheat_panel moveBy:-1];
-+        else if (cheatPressed & (1u << 15)) [cheat_panel moveBy:1];
++        else cheatDirection = !!(cheatButtons & (1u << 15)) - !!(cheatButtons & (1u << 13));
 +    }
++    if (cheat_panel) [cheat_panel navigateHeld:cheatDirection atTime:NSProcessInfo.processInfo.systemUptime];
  }
  // Switch 2 Pro 输入事件化（11-12 延迟管线调研，同 A2 的事件直达）：ns2_controller.c 的报文线程
  //   （直连传输回调 / 通道读线程）发现快照变化就调这里。此前 NS2 输入靠 120Hz 主线程定时器拉取快照，
-@@ -1947,6 +1968,7 @@ - (void)flagsChanged:(NSEvent *)e {
+@@ -1947,6 +1969,7 @@ - (void)flagsChanged:(NSEvent *)e {
      sample_input();
  }
  - (void)mouseDown:(NSEvent *)e {
@@ -472,7 +524,7 @@ index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4ceb
      if (e.buttonNumber == 0 && !mouse_captured && focused && left_click_touches()) {   // 先于视角锁定：游戏声明触屏配置 + 缺省键位时左键让给触屏
          touch_begin(self.bounds.size, self.window.backingScaleFactor ?: 1, [self convertPoint:e.locationInWindow fromView:nil]); return;
      }
-@@ -2054,6 +2076,14 @@ @interface S2AMacDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, N
+@@ -2054,6 +2077,14 @@ @interface S2AMacDelegate : NSObject <NSApplicationDelegate, NSWindowDelegate, N
  @property NSRect windowedFrame;   // 进全屏前的窗口位置大小，退全屏时放回
  @end
  static __weak S2AMacDelegate *g_delegate;
@@ -487,7 +539,7 @@ index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4ceb
  // 档位梯子压回 30 帧 / 放开（runtime/src/qladder_host.c 调，任意线程；runtime/src/fps.c 弱定义）：#1688 原先 Mac 不提示，玩家只看到帧率补丁「全关」、以为 60 帧开关没用。
  //   压回时横幅说清原因、带「再试 60 帧」（s2a_ql_retry60，梯子下一帧回 60 帧档）；横幅被别的提示占着就 5 秒后再试
  void s2a_ql_retry60(void);
-@@ -2239,6 +2269,44 @@ - (void)snapRestore:(id)sender {
+@@ -2239,6 +2270,44 @@ - (void)snapRestore:(id)sender {
  }
  - (void)toggleFullScreenItem:(id)sender { (void)sender; fullscreen_toggle(self.window); }
  // 帧率浮层（#2207，perf_brief.m）：偏好 S2APerfHUD 开关（跨局记住，与 iPhone 齿轮「性能浮层」同一个键）、S2APerfHUDMem 帧率旁带内存（缺省只看帧率）
@@ -532,7 +584,7 @@ index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4ceb
  - (void)perfApply { NSUserDefaults *d = NSUserDefaults.standardUserDefaults; s2a_perf_brief_apply(self.window.contentView, [d boolForKey:@"S2APerfHUD"], [d boolForKey:@"S2APerfHUDMem"]); }
  - (void)togglePerfItem:(id)sender { (void)sender; NSUserDefaults *d = NSUserDefaults.standardUserDefaults; [d setBool:![d boolForKey:@"S2APerfHUD"] forKey:@"S2APerfHUD"]; [self perfApply]; }
  - (void)togglePerfMemItem:(id)sender { (void)sender; NSUserDefaults *d = NSUserDefaults.standardUserDefaults; [d setBool:![d boolForKey:@"S2APerfHUDMem"] forKey:@"S2APerfHUDMem"]; [self perfApply]; }
-@@ -2246,6 +2314,10 @@ - (BOOL)validateMenuItem:(NSMenuItem *)item {
+@@ -2246,6 +2315,10 @@ - (BOOL)validateMenuItem:(NSMenuItem *)item {
      NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
      if (item.action == @selector(togglePerfItem:)) item.state = [d boolForKey:@"S2APerfHUD"] ? NSControlStateValueOn : NSControlStateValueOff;
      if (item.action == @selector(togglePerfMemItem:)) { item.state = [d boolForKey:@"S2APerfHUDMem"] ? NSControlStateValueOn : NSControlStateValueOff; return [d boolForKey:@"S2APerfHUD"]; }   // 浮层关着时不可选
@@ -543,7 +595,7 @@ index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4ceb
      if (item.action == @selector(toggleFullScreenItem:))
          item.title = window_fullscreen(self.window) ? (s2a_ui_zh() ? @"退出全屏幕" : @"Exit Full Screen") : (s2a_ui_zh() ? @"进入全屏幕" : @"Enter Full Screen");
      return YES;
-@@ -2392,6 +2464,8 @@ void s2a_front_run(void (*guest_main)(void)) {
+@@ -2392,6 +2465,8 @@ void s2a_front_run(void (*guest_main)(void)) {
          NSMenuItem *escHint = [viewMenu addItemWithTitle:s2a_ui_zh() ? @"全屏时 Esc 退出（Esc 映射了游戏按键时按住 1 秒）" : @"In full screen, Esc exits (hold 1 s if Esc is mapped to a game button)" action:NULL keyEquivalent:@""];
          escHint.enabled = NO;
          [viewMenu addItem:NSMenuItem.separatorItem];
@@ -552,7 +604,7 @@ index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4ceb
          NSMenuItem *perf = [viewMenu addItemWithTitle:s2a_ui_zh() ? @"显示帧率" : @"Show Frame Rate" action:@selector(togglePerfItem:) keyEquivalent:@"p"];
          perf.keyEquivalentModifierMask = NSEventModifierFlagControl | NSEventModifierFlagCommand; perf.target = delegate;
          [viewMenu addItemWithTitle:s2a_ui_zh() ? @"帧率旁显示内存占用" : @"Show Memory Use Next to Frame Rate" action:@selector(togglePerfMemItem:) keyEquivalent:@""].target = delegate;
-@@ -2478,7 +2552,10 @@ void s2a_front_run(void (*guest_main)(void)) {
+@@ -2478,7 +2553,10 @@ void s2a_front_run(void (*guest_main)(void)) {
              fprintf(stderr, "[Mac NS2] Connecting to the S2Arm controller relay\n");
              s2a_mac_ns2_connect();
          }
@@ -563,6 +615,66 @@ index 9f3ca652630dc58ec0f6f14cc1ace0667f028213..8e388d0e6164547f3d72dfa0a4bc4ceb
          s2a_pad_set_active(0);
          display_focus_publish_ex(NO, NO);
          set_mouse_capture(NO); focused = NO; input_mute_refresh(); reset_input(); s2a_mac_ns2_detach(); front_layer_detach();
+diff --git a/services/S2A.Services/Cheats.cs b/services/S2A.Services/Cheats.cs
+index d651192fa315796b654889cfa5a23ce442f364be..5a8e313aefc3e7e8027b1008fcfd56591fd05ced 100644
+--- a/services/S2A.Services/Cheats.cs
++++ b/services/S2A.Services/Cheats.cs
+@@ -14,7 +14,7 @@ using System.Threading;
+ namespace S2A.Services
+ {
+     // 金手指（11-09 B 方案）：玩家导入的 Atmosphere 格式 txt 放 $S2A_DOCS/cheats/（按游戏的文档根，多款容器 = Documents/games/<游戏号>），
+-    //   开关存同目录 enabled.txt（每行「文件名/条目名」），缺省全关；界面（ios/vpad_cheats.m）只改这两样，本线程每秒看一次改动时间就重载。
++    //   开关存同目录 enabled.txt（每行「文件名/条目名」），缺省全关；界面（ios/vpad_cheats.m）只改这两样，本线程定期检查改动时间后重载。
+     // 指令编译与执行复用 Ryujinx 的 AtmosphereCompiler（完整 Atmosphere 指令集）；进程适配层换成 S2Arm 的游戏内存：
+     //   读 = 已映射才读，写 = 页权限可写才写（代码页在苹果上是签名只读页，硬写会崩，改代码类条目记「改代码，不支持」并停用该条）。
+     // 文件名是 16 位十六进制时按 Atmosphere 惯例当主程序构建号前 16 位，和本包主程序不符整份跳过（版本不对的地址写进去会把游戏写坏）。
+@@ -24,7 +24,7 @@ namespace S2A.Services
+     public static unsafe class Cheats
+     {
+         private const int TickMs = 1000 / 12;   // Atmosphere 每轮间隔 83 ms（Ryujinx TamperMachine 同值）
+-        private const int ReloadEveryTicks = 12;
++        private const int ReloadMs = 250;
+         private static long _keys;
+         private static Thread _thread;
+         private static CancellationTokenSource _stop;
+@@ -111,25 +111,29 @@ namespace S2A.Services
+         {
+             var programs = new List<Item>();
+             string seen = null;
+-            for (int tick = 0; !stop.IsCancellationRequested; tick++)
++            long nextReload = Environment.TickCount64;
++            while (!stop.IsCancellationRequested)
+             {
+-                if (tick % ReloadEveryTicks == 0)
++                long now = Environment.TickCount64;
++                if (now >= nextReload)
+                 {
+-                    string now = Stamp(dir);
+-                    if (now != seen)
++                    nextReload = now + ReloadMs;
++                    string stamp = Stamp(dir);
++                    if (stamp != seen)
+                     {
+-                        seen = now;
++                        seen = stamp;
+                         try { programs = Load(dir); }
+                         catch (Exception e) { Console.Error.WriteLine($"【红】金手指：重载失败 {e.GetType().Name}: {e.Message}"); programs = new List<Item>(); }
+                         WriteStatus(dir, programs);
+-                        // 主程序还没装载（基址 0）：下一轮（约 1 秒后）再重载一次，不等玩家改文件
++                        // 主程序还没装载（基址 0）：下一轮再重载一次，不等玩家改文件
+                         if (programs.Exists(p => p.Status == "游戏未装载")) seen = null;
+                     }
+                 }
+                 var (any, changed) = Tick(programs, (ControllerKeys)Volatile.Read(ref _keys));
+                 if (changed) WriteStatus(dir, programs);
+-                if (stop.WaitHandle.WaitOne(any ? TickMs : TickMs * ReloadEveryTicks / 2)) return;
+-                if (!any) tick += ReloadEveryTicks / 2 - 1;
++                // 最后一条可执行指令中途停用也要继续检查文件。重载期限独立于执行节拍。
++                int waitMs = any ? TickMs : (int)Math.Clamp(nextReload - Environment.TickCount64, 0, ReloadMs);
++                if (stop.WaitHandle.WaitOne(waitMs)) return;
+             }
+         }
+ 
 diff --git a/tests/macos_native_input_test.sh b/tests/macos_native_input_test.sh
 index 32885f79b9be8231204f9fe8b35d799eacc9d104..5e4cfcb31b1fd426e5ebe702596ed5f7d6092430 100755
 --- a/tests/macos_native_input_test.sh
