@@ -199,7 +199,7 @@ final class CheatStore: ObservableObject {
                 buildID: bid,
                 lastActive: lastActive,
                 codeEnd: Self.detectCodeEnd(gameFolder: folder),
-                packedKeys: Self.readPackedKeys(gameFolder: folder)
+                packedIndex: Self.readPackedIndex(gameFolder: folder)
             ))
         }
 
@@ -295,7 +295,7 @@ final class CheatStore: ObservableObject {
             let url = game.cheatsURL.appendingPathComponent(file)
             guard let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
             parsedItems.append(contentsOf: Self.parseAtmosphereCheats(
-                fileName: file, text: content, codeEnd: game.codeEnd, packed: game.packedKeys
+                fileName: file, text: content, codeEnd: game.codeEnd, packed: game.packedIndex
             ))
         }
 
@@ -689,7 +689,9 @@ final class CheatStore: ObservableObject {
     /// What S2Arm compiled into the package. image/mac/cpatch.tsv: column 0 id ("cheat:<file hash>:<n>"), 4 entry name,
     /// 6 source file. image/mac/cpatch_rows.tsv: one row per patched word, "p" = a patch inside real game code.
     /// A file with no "p" row got only its code caves compiled and nothing jumps into them, so none of it counts.
-    private static func readPackedKeys(gameFolder: URL) -> Set<String>? {
+    /// The packer compiles a held-button entry under "@hold:<32 hex digits of the SHA-256 of its text>:<entry name>";
+    /// the hash says which source text the package was built from.
+    private static func readPackedIndex(gameFolder: URL) -> PackedIndex? {
         let dir = gameFolder.appendingPathComponent("image/mac")
         guard let table = try? String(contentsOf: dir.appendingPathComponent("cpatch.tsv"), encoding: .utf8) else { return nil }
         func fileHash(_ id: Substring) -> String { id.split(separator: ":").prefix(2).joined(separator: ":") }
@@ -698,12 +700,18 @@ final class CheatStore: ObservableObject {
         where line.hasPrefix("p\t") {
             if let id = line.range(of: "# cheat:").map({ line[$0.lowerBound...].dropFirst(2) }) { hooked.insert(fileHash(id)) }
         }
-        var keys: Set<String> = []
+        var index = PackedIndex()
         for line in table.split(whereSeparator: \.isNewline) {
             let cols = line.split(separator: "\t", omittingEmptySubsequences: false)
-            if cols.count > 6, cols[0].hasPrefix("cheat:"), hooked.contains(fileHash(cols[0])) { keys.insert("\(cols[6])/\(cols[4])") }
+            guard cols.count > 6, cols[0].hasPrefix("cheat:"), hooked.contains(fileHash(cols[0])) else { continue }
+            let file = String(cols[6])
+            if let hold = PackedIndex.holdEntry(String(cols[4])) {
+                index.holdHashes["\(file)/\(hold.name)", default: []].insert(hold.hash)
+            } else {
+                index.names.insert("\(file)/\(cols[4])")
+            }
         }
-        return keys
+        return index
     }
 
     private static func isHex8(_ w: String) -> Bool { w.count == 8 && w.allSatisfy(\.isHexDigit) }
@@ -716,11 +724,12 @@ final class CheatStore: ObservableObject {
         return (addr, words[2...].joined())
     }
 
-    static func parseAtmosphereCheats(fileName: String, text: String, codeEnd: UInt64?, packed: Set<String>?) -> [CheatItem] {
+    static func parseAtmosphereCheats(fileName: String, text: String, codeEnd: UInt64?, packed: PackedIndex?) -> [CheatItem] {
         struct Raw {
             var name: String
             var master: Bool
             var lines: [String] = []
+            var parts: [[String]] = []   // the source blocks sharing this name; the packer hashes each one on its own
             var folder: String? = nil
         }
 
@@ -755,8 +764,10 @@ final class CheatStore: ObservableObject {
             // The same name twice = two halves of one cheat (hook + cave, or code + pointer part); S2Arm switches them together.
             if byName[entry.name] != nil {
                 byName[entry.name]!.lines.append(contentsOf: entry.lines)
+                byName[entry.name]!.parts.append(entry.lines)
             } else {
                 entry.folder = folders.isEmpty ? nil : folders.joined(separator: " › ")
+                entry.parts = [entry.lines]
                 byName[entry.name] = entry
                 order.append(entry.name)
             }
@@ -792,6 +803,15 @@ final class CheatStore: ObservableObject {
             facts[name] = f
         }
 
+        // A "@hold:" entry is compiled from one piece of source text, so the package matches the source only while the
+        // hash still matches it. Two blocks with the same name are hashed one by one as well: the packer may have
+        // compiled them as two entries.
+        func sourceHashes(_ raw: Raw) -> Set<String> {
+            var hashes = Set([PackedIndex.sourceHash(raw.lines)])
+            for part in raw.parts { hashes.insert(PackedIndex.sourceHash(part)) }
+            return hashes
+        }
+
         return order.map { name in
             let mine = facts[name]!
             // Alternatives: same instructions with other values (tiers), or two patches fighting over one code word.
@@ -807,7 +827,7 @@ final class CheatStore: ObservableObject {
                 folder: byName[name]!.folder,
                 isCodePatch: !mine.codeStores.isEmpty,
                 needsKeypress: mine.keypress,
-                isPacked: packed?.contains("\(fileName)/\(name)") ?? true,
+                isPacked: packed?.contains(key: "\(fileName)/\(name)", sourceHashes: sourceHashes(byName[name]!)) ?? true,
                 exclusiveWith: rivals
             )
         }

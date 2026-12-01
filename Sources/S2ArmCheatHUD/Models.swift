@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct GameEntry: Identifiable, Hashable {
     let id: String          // Title ID (e.g. 0400486024DEC000)
@@ -9,11 +10,51 @@ struct GameEntry: Identifiable, Hashable {
     let lastActive: Date
     /// Main NSO `.rodata` start. Stores below it patch code, which S2Arm can only apply when it builds the package.
     let codeEnd: UInt64?
-    /// "file/name" of the cheat entries S2Arm compiled into this package (image/mac/cpatch.tsv); nil = unknown.
-    let packedKeys: Set<String>?
+    /// The cheat entries S2Arm compiled into this package (image/mac/cpatch.tsv); nil = unknown.
+    let packedIndex: PackedIndex?
 
     var isOcarinaOfTimeRemake: Bool {
         id.uppercased() == "0400486024DEC000" || buildID.uppercased().hasPrefix(OoTRemakePresets.buildID)
+    }
+}
+
+/// What S2Arm compiled into a game package.
+struct PackedIndex: Hashable {
+    /// "file/name" of the entries the packer compiled under their plain name.
+    var names: Set<String> = []
+    /// "file/name" -> the hash of the text of the entries the packer compiled as "@hold:<32 hex digits>:<name>".
+    var holdHashes: [String: Set<String>] = [:]
+
+    /// Is this cheat entry in the package? A held-button entry is compiled under "@hold:<sha256>:<name>", so it only
+    /// counts when that hash still matches the source text: a hash that no longer matches means the package was built
+    /// from an older text of this cheat, which is not the same thing as "never compiled".
+    func contains(key: String, sourceHashes: Set<String>) -> Bool {
+        if names.contains(key) { return true }
+        guard let hashes = holdHashes[key] else { return false }
+        return !hashes.isDisjoint(with: sourceHashes)
+    }
+
+    /// "@hold:<32 hex digits>:<entry name>" -> the hash the packer compiled it from, and the entry name itself.
+    /// The hex digits are compared in lower case.
+    static func holdEntry(_ compiled: String) -> (hash: String, name: String)? {
+        let prefix = "@hold:"
+        guard compiled.hasPrefix(prefix) else { return nil }
+        let rest = compiled.dropFirst(prefix.count)
+        let hash = rest.prefix(32)
+        guard hash.count == 32, hash.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        guard rest.dropFirst(32).hasPrefix(":") else { return nil }
+        return (hash.lowercased(), String(rest.dropFirst(33)))
+    }
+
+    /// SHA-256 of the canonical form of an entry: one instruction per line, every word upper case, a single space
+    /// inside a line, LF between the lines and no trailing LF.
+    static func sha256Hex(_ lines: [String]) -> String {
+        SHA256.hash(data: Data(lines.joined(separator: "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The first 32 hex digits of that SHA-256: what the packer puts into an "@hold:<32 hex>:<name>" entry name.
+    static func sourceHash(_ lines: [String]) -> String {
+        String(sha256Hex(lines).prefix(32))
     }
 }
 
