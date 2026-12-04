@@ -142,7 +142,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func showPanel() {
         store.followRunningGame()
-        store.refreshStatusOnly()
+        store.reloadCurrentGameCheats()
         if !hasPlacedPanel {
             let mouseLoc = NSEvent.mouseLocation
             let screen = NSScreen.screens.first(where: { NSMouseInRect(mouseLoc, $0.frame, false) }) ?? NSScreen.main

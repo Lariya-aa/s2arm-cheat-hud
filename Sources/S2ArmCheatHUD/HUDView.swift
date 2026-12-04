@@ -411,11 +411,13 @@ struct HUDView: View {
         let nav = NavItem.cheatToggle(item)
         let selected = isNavSelected(nav)
         let on = store.isEnabled(item)
-        let rawStatus = store.statusMap[item.key]
+        let status = store.displayStatus(for: item)
+        let color = statusColor(status)
+        let canToggle = item.isUsable || on
 
         return HStack(spacing: 8) {
             Circle()
-                .fill(statusColor(on: on, status: rawStatus))
+                .fill(color)
                 .frame(width: 7, height: 7)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -425,21 +427,21 @@ struct HUDView: View {
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
-                    if item.isUsable || on {
-                        Text(statusDescription(on: on, status: rawStatus))
+                    if item.isBuildMismatch || item.isUsable || on {
+                        Text(status)
                             .font(.system(size: 10))
-                            .foregroundStyle(statusColor(on: on, status: rawStatus))
+                            .foregroundStyle(color)
                     }
-                    if !item.isUsable {
+                    if !item.isBuildMismatch && !item.isUsable {
                         Text("改代码 · 未编进游戏包，开了不生效")
                             .font(.system(size: 10))
                             .foregroundStyle(.orange.opacity(0.8))
-                    } else if item.isCodePatch {
+                    } else if item.isUsable && item.isCodePatch {
                         Text("· 已编进游戏")
                             .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.4))
                     }
-                    if !item.exclusiveWith.isEmpty {
+                    if item.isUsable && !item.exclusiveWith.isEmpty {
                         Text("· \(item.exclusiveWith.count + 1) 选 1")
                             .font(.system(size: 10))
                             .foregroundStyle(.orange.opacity(0.85))
@@ -472,7 +474,7 @@ struct HUDView: View {
             } label: {
                 Text(on ? "常驻开" : "已关")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(on ? .black : .white.opacity(0.75))
+                    .foregroundStyle(on ? .black : .white.opacity(canToggle ? 0.75 : 0.35))
                     .frame(width: 52)
                     .padding(.vertical, 4)
                     .background(
@@ -481,7 +483,7 @@ struct HUDView: View {
                     )
             }
             .buttonStyle(.plain)
-            .disabled(!item.isUsable && !on)   // still lets a stale switch be turned off
+            .disabled(!canToggle)   // still lets a stale switch be turned off
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
@@ -560,17 +562,10 @@ struct HUDView: View {
         }
     }
 
-    private func statusColor(on: Bool, status: String?) -> Color {
-        guard on else { return .white.opacity(0.32) }
-        guard let st = status else { return .yellow }
-        if st.hasPrefix("生效中") { return .green }
-        if st == "地址未就绪" || st == "关" { return .yellow }
+    private func statusColor(_ status: String) -> Color {
+        if status.hasPrefix("生效中") { return .green }
+        if status == "等待生效…" || status == "地址未就绪" { return .yellow }
+        if status == "关" || status == "版本不符" { return .white.opacity(0.55) }
         return .orange
-    }
-
-    private func statusDescription(on: Bool, status: String?) -> String {
-        guard on else { return "未开启" }
-        guard let st = status, st != "关" else { return "等待重载…" }
-        return st
     }
 }

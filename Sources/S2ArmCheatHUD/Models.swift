@@ -6,15 +6,15 @@ struct GameEntry: Identifiable, Hashable {
     let name: String        // Folder / display name
     let folderURL: URL
     let cheatsURL: URL
-    let buildID: String     // 16-char uppercase main BID if detected
     let lastActive: Date
+    var buildID = ""        // 16-char uppercase main BID if detected
     /// Main NSO `.rodata` start. Stores below it patch code, which S2Arm can only apply when it builds the package.
-    let codeEnd: UInt64?
+    var codeEnd: UInt64?
     /// The cheat entries S2Arm compiled into this package (image/mac/cpatch.tsv); nil = unknown.
-    let packedIndex: PackedIndex?
+    var packedIndex: PackedIndex?
 
     var isOcarinaOfTimeRemake: Bool {
-        id.uppercased() == "0400486024DEC000" || buildID.uppercased().hasPrefix(OoTRemakePresets.buildID)
+        buildID == OoTRemakePresets.buildID || (buildID.isEmpty && id == "0400486024DEC000")
     }
 }
 
@@ -66,15 +66,15 @@ struct CheatItem: Identifiable, Hashable {
     let isCodePatch: Bool         // writes game code: only works when compiled into the package
     let needsKeypress: Bool       // has a keypress conditional: cannot be pulsed from the panel
     let isPacked: Bool            // S2Arm compiled it into the package (true when unknown)
+    let isBuildMismatch: Bool
     let exclusiveWith: [String]   // other entries of the same file that are alternatives to this one
 
     var key: String { "\(file)/\(name)" }
     var id: String { key }
 
     /// Runtime-only entries (pointer / data writes) can be fired once and disconnected.
-    var supportsOneShotPulse: Bool { !isCodePatch && !needsKeypress }
-    /// A code patch that is not in the package can never take effect in this build of the game.
-    var isUsable: Bool { !isCodePatch || isPacked }
+    var supportsOneShotPulse: Bool { !isBuildMismatch && !isCodePatch && !needsKeypress }
+    var isUsable: Bool { !isBuildMismatch && (!isCodePatch || isPacked) }
 }
 
 struct OoTQuickItem: Identifiable, Hashable {

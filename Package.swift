@@ -19,7 +19,8 @@ let package = Package(
                 .linkedFramework("GameController"),
                 .linkedFramework("Carbon")
             ]
-        )
+        ),
+        .testTarget(name: "S2ArmCheatHUDTests", dependencies: ["S2ArmCheatHUD"])
     ],
     swiftLanguageVersions: [.v5]
 )

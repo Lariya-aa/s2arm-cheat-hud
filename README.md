@@ -25,7 +25,12 @@ S2Arm's cheat thread checks `<library>/games/<game>/cheats/*.txt` about once a s
 | `*.txt` | you, or S2Arm's cheat library download | Cheats in Atmosphere format |
 | `enabled.txt` | the HUD, the S2Arm launcher | One `file name/entry name` per line; anything not listed is off |
 | `status.txt` | S2Arm | `file name/entry name<TAB>status` for every entry |
+| `sources.json` | the S2Arm launcher | Records each file's source, such as a public library or a manual import |
 | `_oneshot.txt` | the HUD | A temporary one-entry file used for one-shot writes |
+
+The standalone HUD, the launcher, and the built-in panel share `.enabled.lock` when saving switches. While open, the HUD shows switch changes from the launcher even before the game writes `status.txt`.
+
+The HUD reads `BID=…` from the first line of a cheat file and falls back to names such as `BUILDID.txt` or `BUILDID.source.txt`. It compares the first 16 digits without regard to case. It hides public-library files for another build. Manual imports and files without a source record stay visible as `版本不符` (build mismatch). Existing switches for those entries can still be turned off.
 
 A one-shot write goes like this:
 
@@ -61,12 +66,12 @@ Two things to know:
 
 ## Status labels
 
-Each row shows a status. The first two come from the HUD. The rest are S2Arm's own words from `status.txt`. S2Arm only writes that file while a game is running, so with no game running you see the statuses from the last session.
+Each row shows a status based on its switch, build compatibility, and `status.txt`. S2Arm writes the file while a game is running. Between sessions, the file retains the last reported statuses.
 
 | Label | Meaning |
 | :--- | :--- |
-| `未开启` | Off. |
-| `等待重载…` | On, but S2Arm has not loaded it yet. It stays like this while the game is not running. It also stays like this when S2Arm cannot read the cheat file at all. |
+| `关` | Off. |
+| `等待生效…` | The switch changed and S2Arm has yet to report the new state. |
 | `生效中` | On. S2Arm runs it 12 times a second. |
 | `生效中（编进游戏）` | On, and compiled into the game package. |
 | `地址未就绪` | The address is not available yet, for example before a save is loaded. S2Arm keeps trying. |
@@ -123,8 +128,10 @@ The app has no Dock icon. It lives in the menu bar as a game-controller icon lab
 The HUD reads the library location from S2Arm's own settings, so there is normally nothing to set up. If the panel says it cannot find the library (`未找到 S2Arm 游戏库目录`), open the menu bar item, choose `更改 S2Arm 游戏库路径…`, and pick the S2Arm folder that contains `games/`. The choice is remembered. You can also set the path for one run:
 
 ```bash
-S2ARM_LIBRARY="/path/to/S2Arm" dist/S2ArmCheatHUD.app/Contents/MacOS/S2ArmCheatHUD
+open -n --env 'S2ARM_LIBRARY=/path/to/S2Arm' dist/S2ArmCheatHUD.app
 ```
+
+With Xcode installed, run `swift test` from the project root. The tests use temporary game libraries to check build filtering, status synchronization, switch locking, and one-shot cleanup.
 
 ## Limitations
 

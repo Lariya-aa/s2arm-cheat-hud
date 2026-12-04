@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import AppKit
+import Darwin
 
 enum ToastKind {
     case success
@@ -38,7 +39,10 @@ final class CheatStore: ObservableObject {
     @Published var selectedGameID: String = "" {
         didSet {
             if oldValue != selectedGameID {
+                oneShotWorkItem?.cancel()
+                isFiringOneShot = false
                 cleanupLeftoverOneShot(forGameID: oldValue)
+                enabledKeys = []
                 reloadCurrentGameCheats()
             }
         }
@@ -189,17 +193,13 @@ final class CheatStore: ObservableObject {
                 continue
             }
             let cheatsDir = folder.appendingPathComponent("cheats", isDirectory: true)
-            let bid = Self.detectMainBuildID(gameFolder: folder, cheatsFolder: cheatsDir)
             let lastActive = Self.detectLastActive(gameFolder: folder, cheatsFolder: cheatsDir)
             discovered.append(GameEntry(
                 id: gid,
                 name: folder.lastPathComponent,
                 folderURL: folder,
                 cheatsURL: cheatsDir,
-                buildID: bid,
-                lastActive: lastActive,
-                codeEnd: Self.detectCodeEnd(gameFolder: folder),
-                packedIndex: Self.readPackedIndex(gameFolder: folder)
+                lastActive: lastActive
             ))
         }
 
@@ -235,7 +235,13 @@ final class CheatStore: ObservableObject {
             if let game, host.pid > (running?.pid ?? 0) { running = (game.id, host.pid) }
         }
         if runningGameID != running?.id { runningGameID = running?.id }
-        if let running, running.pid != followedHost, !isFiringOneShot { selectedGameID = running.id }
+        if let running, running.pid != followedHost, !isFiringOneShot {
+            if selectedGameID == running.id {
+                reloadCurrentGameCheats()
+            } else {
+                selectedGameID = running.id
+            }
+        }
         if running == nil || !isFiringOneShot { followedHost = running?.pid }
     }
 
@@ -273,35 +279,44 @@ final class CheatStore: ObservableObject {
     }
 
     func reloadCurrentGameCheats() {
-        guard let game = currentGame else {
+        guard let index = games.firstIndex(where: { $0.id == selectedGameID }) else {
             cheatItems = []
             enabledKeys = []
             statusMap = [:]
             return
         }
 
-        let fm = FileManager.default
-        try? fm.createDirectory(at: game.cheatsURL, withIntermediateDirectories: true)
+        var game = games[index]
+        game.buildID = Self.detectMainBuildID(for: game, library: libraryURL)
+        game.codeEnd = Self.detectCodeEnd(gameFolder: game.folderURL)
+        game.packedIndex = Self.readPackedIndex(gameFolder: game.folderURL)
+        if games[index] != game { games[index] = game }
 
+        let fm = FileManager.default
         let files = ((try? fm.contentsOfDirectory(atPath: game.cheatsURL.path))?.sorted() ?? []).filter {
             $0.lowercased().hasSuffix(".txt") && !$0.hasPrefix("._") && !$0.hasPrefix("_")
                 && $0 != "enabled.txt" && $0 != "status.txt"
         }
         // "<stem>-s2arm.txt" is tools/normalize_cheats.py's S2Arm-ready rewrite of "<stem>.txt": show it instead of the original.
         let rewritten = Set(files.filter { $0.hasSuffix(Self.rewriteSuffix) }.map { String($0.dropLast(Self.rewriteSuffix.count)) + ".txt" })
+        let sources = Self.readJSONObject(at: game.cheatsURL.appendingPathComponent("sources.json"))
         var parsedItems: [CheatItem] = []
 
         for file in files where !rewritten.contains(file) {
             let url = game.cheatsURL.appendingPathComponent(file)
             guard let content = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            let want = Self.cheatBuildID(fileName: file, text: content)
+            let mismatch = want.map { !game.buildID.isEmpty && $0 != game.buildID } ?? false
+            let original = file.hasSuffix(Self.rewriteSuffix) ? String(file.dropLast(Self.rewriteSuffix.count)) + ".txt" : file
+            let source = (sources[file] ?? sources[original]) as? [String: Any]
+            if mismatch && source?["from"] as? String == "library" { continue }
             parsedItems.append(contentsOf: Self.parseAtmosphereCheats(
-                fileName: file, text: content, codeEnd: game.codeEnd, packed: game.packedIndex
+                fileName: file, text: content, codeEnd: game.codeEnd, packed: game.packedIndex, isBuildMismatch: mismatch
             ))
         }
 
         cheatItems = parsedItems
         collapsedFiles = Set(UserDefaults.standard.stringArray(forKey: "s2arm.collapsed.\(game.id)") ?? [])
-        enabledKeys = readEnabledSet(in: game.cheatsURL)
         refreshStatusOnly()
 
         let maxIdx = max(0, navItems.count - 1)
@@ -312,11 +327,11 @@ final class CheatStore: ObservableObject {
 
     func refreshStatusOnly() {
         guard let game = currentGame else { return }
-        let statusURL = game.cheatsURL.appendingPathComponent("status.txt")
-        guard let text = try? String(contentsOf: statusURL, encoding: .utf8) else {
-            if !statusMap.isEmpty { statusMap = [:] }
-            return
+        if let diskEnabled = try? readEnabledSet(in: game.cheatsURL).subtracting([Self.oneShotKey]), diskEnabled != enabledKeys {
+            enabledKeys = diskEnabled
         }
+        let statusURL = game.cheatsURL.appendingPathComponent("status.txt")
+        let text = (try? String(contentsOf: statusURL, encoding: .utf8)) ?? ""
         var next: [String: String] = [:]
         for line in text.split(whereSeparator: \.isNewline) {
             let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
@@ -327,13 +342,6 @@ final class CheatStore: ObservableObject {
         if next != statusMap {
             statusMap = next
         }
-        // Keep enabledKeys in sync if modified externally by S2Arm launcher
-        if !isFiringOneShot {
-            let diskEnabled = readEnabledSet(in: game.cheatsURL).subtracting([Self.oneShotKey])
-            if diskEnabled != enabledKeys {
-                enabledKeys = diskEnabled
-            }
-        }
     }
 
     // MARK: - Persistent Toggle
@@ -342,35 +350,45 @@ final class CheatStore: ObservableObject {
         enabledKeys.contains(item.key)
     }
 
+    func displayStatus(for item: CheatItem) -> String {
+        if item.isBuildMismatch { return "版本不符" }
+        let status = statusMap[item.key] ?? "关"
+        let on = isEnabled(item)
+        if (on && status == "关") || (!on && status.hasPrefix("生效中")) { return "等待生效…" }
+        return status
+    }
+
     func toggleCheat(_ item: CheatItem) {
-        guard let game = currentGame else { return }
-        var next = readEnabledSet(in: game.cheatsURL)
-        let turningOn = !next.contains(item.key)
+        guard let game = currentGame, let item = cheatItems.first(where: { $0.key == item.key }) else { return }
+        let turningOn = !isEnabled(item)
         if turningOn && !item.isUsable {
-            showToast("「\(item.name)」要改游戏代码，但没编进这个游戏包，开了也不生效", kind: .warning, duration: 4.0)
+            let reason = item.isBuildMismatch ? "版本不符" : "要改游戏代码，但没编进这个游戏包"
+            showToast("「\(item.name)」\(reason)", kind: .warning, duration: 4.0)
             return
         }
 
         var turnedOff: [String] = []
-        if turningOn {
-            next.insert(item.key)
-            // Alternatives of the same cheat (x2 / x5 / x10 tiers, two patches on one hook) cannot be on together.
-            for other in item.exclusiveWith where next.remove("\(item.file)/\(other)") != nil {
-                turnedOff.append(other)
+        do {
+            let next = try updateEnabledSet(in: game.cheatsURL) { next in
+                if turningOn {
+                    next.insert(item.key)
+                    for other in item.exclusiveWith where next.remove("\(item.file)/\(other)") != nil {
+                        turnedOff.append(other)
+                    }
+                } else {
+                    next.remove(item.key)
+                }
             }
-        } else {
-            next.remove(item.key)
-        }
-
-        if writeEnabledSet(next, in: game.cheatsURL) {
             enabledKeys = next.subtracting([Self.oneShotKey])
             if !turnedOff.isEmpty {
                 showToast("已开启「\(item.name)」，并关闭同组的「\(turnedOff.joined(separator: "」「"))」", kind: .info)
             } else {
                 showToast(turningOn ? "已开启常驻：\(item.name)" : "已关闭：\(item.name)", kind: .info)
             }
-        } else {
-            showToast("写入 enabled.txt 失败，请检查磁盘权限", kind: .warning)
+        } catch {
+            let error = error as NSError
+            let busy = error.domain == NSPOSIXErrorDomain && error.code == Int(EWOULDBLOCK)
+            showToast(busy ? "其他面板正在更新开关，请重试" : "无法保存开关：\(error.localizedDescription)", kind: .warning)
         }
     }
 
@@ -392,7 +410,7 @@ final class CheatStore: ObservableObject {
     }
 
     func fireOoTRupeeOneShot() {
-        guard let game = currentGame else { return }
+        guard let game = currentGame, game.isOcarinaOfTimeRemake else { return }
         let bid = game.buildID.isEmpty ? OoTRemakePresets.buildID : game.buildID
         let content = OoTRemakePresets.buildOneShotFileContent(
             bid: bid,
@@ -404,7 +422,7 @@ final class CheatStore: ObservableObject {
     }
 
     func fireOoTAmmoOneShot(_ item: OoTQuickItem) {
-        guard let game = currentGame else { return }
+        guard let game = currentGame, game.isOcarinaOfTimeRemake else { return }
         let bid = game.buildID.isEmpty ? OoTRemakePresets.buildID : game.buildID
         let content = OoTRemakePresets.buildOneShotFileContent(
             bid: bid,
@@ -416,15 +434,15 @@ final class CheatStore: ObservableObject {
     }
 
     func fireCheatItemPulse(_ item: CheatItem) {
-        guard let game = currentGame, item.supportsOneShotPulse else { return }
+        guard let game = currentGame, let item = cheatItems.first(where: { $0.key == item.key }),
+              item.supportsOneShotPulse else { return }
         let bidHeader = game.buildID.isEmpty ? "[HUD OneShot]" : "[HUD OneShot BID=\(game.buildID)]"
         let body = ([bidHeader, "", "[\(Self.oneShotEntryName)]"] + item.lines).joined(separator: "\n") + "\n"
         executeOneShotFile(in: game, content: body, label: item.name)
     }
 
     private func executeOneShotFile(in game: GameEntry, content: String, label: String) {
-        oneShotWorkItem?.cancel()
-        isFiringOneShot = true
+        guard !isFiringOneShot else { return }
 
         let cheatsDir = game.cheatsURL
         let oneShotURL = cheatsDir.appendingPathComponent(Self.oneShotFileName)
@@ -432,22 +450,21 @@ final class CheatStore: ObservableObject {
         let startTime = Date()
         let prevMtime = Self.fileMtime(statusURL)
 
+        var staged = false
         do {
             try FileManager.default.createDirectory(at: cheatsDir, withIntermediateDirectories: true)
-            try Self.atomicWrite(content, to: oneShotURL)
-            var enabled = readEnabledSet(in: cheatsDir)
-            enabled.insert(Self.oneShotKey)
-            guard writeEnabledSet(enabled, in: cheatsDir) else {
-                isFiringOneShot = false
-                showToast("无法写入 enabled.txt", kind: .warning)
-                return
+            _ = try updateEnabledSet(in: cheatsDir) { enabled in
+                try Self.atomicWrite(content, to: oneShotURL)
+                staged = true
+                enabled.insert(Self.oneShotKey)
             }
         } catch {
-            isFiringOneShot = false
-            showToast("创建临时触发文件失败：\(error.localizedDescription)", kind: .warning)
+            if staged { try? FileManager.default.removeItem(at: oneShotURL) }
+            showToast("无法启动单次写入：\(error.localizedDescription)", kind: .warning)
             return
         }
 
+        isFiringOneShot = true
         showToast("⚡ 正在单次注入：\(label)…", kind: .info, duration: 3.0)
         pollOneShotCompletion(
             cheatsDir: cheatsDir,
@@ -611,28 +628,44 @@ final class CheatStore: ObservableObject {
     private func cleanupOneShotFiles(in cheatsDir: URL) {
         let oneShotURL = cheatsDir.appendingPathComponent(Self.oneShotFileName)
         try? FileManager.default.removeItem(at: oneShotURL)
-        var enabled = readEnabledSet(in: cheatsDir)
-        if enabled.contains(Self.oneShotKey) {
-            enabled.remove(Self.oneShotKey)
-            _ = writeEnabledSet(enabled, in: cheatsDir)
-        }
+        guard (try? readEnabledSet(in: cheatsDir).contains(Self.oneShotKey)) == true else { return }
+        _ = try? updateEnabledSet(in: cheatsDir) { $0.remove(Self.oneShotKey) }
     }
 
-    private func readEnabledSet(in cheatsDir: URL) -> Set<String> {
+    private func readEnabledSet(in cheatsDir: URL) throws -> Set<String> {
         let url = cheatsDir.appendingPathComponent("enabled.txt")
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-        return Set(text.split(whereSeparator: \.isNewline).map { String($0).trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
-    }
-
-    private func writeEnabledSet(_ set: Set<String>, in cheatsDir: URL) -> Bool {
-        let url = cheatsDir.appendingPathComponent("enabled.txt")
-        let body = set.sorted().joined(separator: "\n") + (set.isEmpty ? "" : "\n")
         do {
-            try Self.atomicWrite(body, to: url)
-            return true
-        } catch {
-            return false
+            let text = try String(contentsOf: url, encoding: .utf8)
+            return Set(text.split(whereSeparator: \.isNewline).map(String.init))
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
         }
+    }
+
+    private func updateEnabledSet(in cheatsDir: URL, _ change: (inout Set<String>) throws -> Void) throws -> Set<String> {
+        // Use the same flock as the launcher and in-game panel, including the read before the atomic write.
+        let lock = cheatsDir.appendingPathComponent(".enabled.lock")
+        let fd = open(lock.path, O_CREAT | O_WRONLY | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+        defer { close(fd) }
+        var attempts = 0
+        while flock(fd, LOCK_EX | LOCK_NB) == -1 {
+            let code = errno
+            guard (code == EWOULDBLOCK || code == EINTR), attempts < 10 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
+            }
+            attempts += 1
+            usleep(10_000)
+        }
+
+        let before = try readEnabledSet(in: cheatsDir)
+        var after = before
+        try change(&after)
+        if after != before {
+            let body = after.sorted().joined(separator: "\n") + (after.isEmpty ? "" : "\n")
+            try Self.atomicWrite(body, to: cheatsDir.appendingPathComponent("enabled.txt"))
+        }
+        return after
     }
 
     private static func atomicWrite(_ text: String, to url: URL) throws {
@@ -656,26 +689,41 @@ final class CheatStore: ObservableObject {
         return dates.max() ?? .distantPast
     }
 
-    private static func detectMainBuildID(gameFolder: URL, cheatsFolder: URL) -> String {
-        // 1. Read NSO header +0x40 (8 bytes -> 16 uppercase hex chars), matching S2Arm pack/jobs/cheats.py
-        let mainNSO = gameFolder.appendingPathComponent("image/mac/exefs/main")
-        if let fh = try? FileHandle(forReadingFrom: mainNSO) {
+    private static func readJSONObject(at url: URL) -> [String: Any] {
+        guard let data = try? Data(contentsOf: url) else { return [:] }
+        return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+    }
+
+    private static func detectMainBuildID(for game: GameEntry, library: URL) -> String {
+        let candidates = [
+            game.folderURL.appendingPathComponent("image/mac/exefs/main"),
+            library.appendingPathComponent(".programs/\(game.id)/original-exefs/main")
+        ]
+        for url in candidates {
+            guard let fh = try? FileHandle(forReadingFrom: url) else { continue }
             defer { try? fh.close() }
-            if (try? fh.seek(toOffset: 0x40)) != nil,
-               let bytes = try? fh.read(upToCount: 8), bytes.count == 8 {
-                return bytes.map { String(format: "%02X", $0) }.joined()
-            }
+            guard let header = try? fh.read(upToCount: 0x48), header.count == 0x48,
+                  header.prefix(4) == Data("NSO0".utf8) else { continue }
+            return header[0x40..<0x48].map { String(format: "%02X", $0) }.joined()
         }
-        // 2. Fallback to 16-hex cheat filename in cheats/
-        if let files = try? FileManager.default.contentsOfDirectory(atPath: cheatsFolder.path) {
-            for f in files where f.lowercased().hasSuffix(".txt") {
-                let stem = (f as NSString).deletingPathExtension.uppercased()
-                if stem.count == 16, stem.allSatisfy(\.isHexDigit) {
-                    return stem
-                }
-            }
+        let info = readJSONObject(at: game.folderURL.appendingPathComponent("game.json"))
+        let ios = info["ios"] as? [String: Any]
+        return buildPrefix(ios?["mainBid"] as? String ?? "") ?? ""
+    }
+
+    private static func buildPrefix(_ value: String) -> String? {
+        let prefix = value.prefix(16)
+        guard prefix.count == 16, prefix.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return prefix.uppercased()
+    }
+
+    private static func cheatBuildID(fileName: String, text: String) -> String? {
+        let firstLine = String(text.prefix { !$0.isNewline })
+        if let range = firstLine.range(of: #"BID\s*=\s*[0-9A-F]{16}"#, options: [.regularExpression, .caseInsensitive]) {
+            return firstLine[range].suffix(16).uppercased()
         }
-        return ""
+        let stem = fileName.prefix { $0 != "." }
+        return stem.count == 16 ? buildPrefix(String(stem)) : nil
     }
 
     /// Main NSO header +0x24 = `.rodata` memory offset; everything below is code plus the padding cheats use as code caves.
@@ -724,7 +772,7 @@ final class CheatStore: ObservableObject {
         return (addr, words[2...].joined())
     }
 
-    static func parseAtmosphereCheats(fileName: String, text: String, codeEnd: UInt64?, packed: PackedIndex?) -> [CheatItem] {
+    static func parseAtmosphereCheats(fileName: String, text: String, codeEnd: UInt64?, packed: PackedIndex?, isBuildMismatch: Bool = false) -> [CheatItem] {
         struct Raw {
             var name: String
             var master: Bool
@@ -828,6 +876,7 @@ final class CheatStore: ObservableObject {
                 isCodePatch: !mine.codeStores.isEmpty,
                 needsKeypress: mine.keypress,
                 isPacked: packed?.contains(key: "\(fileName)/\(name)", sourceHashes: sourceHashes(byName[name]!)) ?? true,
+                isBuildMismatch: isBuildMismatch,
                 exclusiveWith: rivals
             )
         }
