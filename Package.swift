@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "S2ArmCheatHUD",
+    defaultLocalization: "zh-Hans",
     platforms: [
         .macOS(.v14)
     ],
@@ -13,6 +14,7 @@ let package = Package(
         .executableTarget(
             name: "S2ArmCheatHUD",
             path: "Sources/S2ArmCheatHUD",
+            resources: [.process("Resources")],
             linkerSettings: [
                 .linkedFramework("AppKit"),
                 .linkedFramework("SwiftUI"),

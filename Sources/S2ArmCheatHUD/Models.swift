@@ -61,6 +61,7 @@ struct PackedIndex: Hashable {
 struct CheatItem: Identifiable, Hashable {
     let file: String
     let name: String
+    let hasExplicitName: Bool
     let lines: [String]
     let folder: String?           // Breeze-style folder path the entry sits in
     let isCodePatch: Bool         // writes game code: only works when compiled into the package
@@ -72,6 +73,10 @@ struct CheatItem: Identifiable, Hashable {
     var key: String { "\(file)/\(name)" }
     var id: String { key }
 
+    func displayName(using localization: HUDLocalization) -> String {
+        hasExplicitName ? name : localization("cheat.unnamed")
+    }
+
     /// Runtime-only entries (pointer / data writes) can be fired once and disconnected.
     var supportsOneShotPulse: Bool { !isBuildMismatch && !isCodePatch && !needsKeypress }
     var isUsable: Bool { !isBuildMismatch && (!isCodePatch || isPacked) }
@@ -79,8 +84,7 @@ struct CheatItem: Identifiable, Hashable {
 
 struct OoTQuickItem: Identifiable, Hashable {
     let id: String
-    let title: String
-    let subtitle: String
+    let titleKey: String
     let icon: String
     let gdIntOffset: UInt32
     let defaultAmount: UInt32
@@ -92,21 +96,21 @@ enum OoTRemakePresets {
     // (record = 0x28 bytes, live value at +0x1C, shadow copy at +0x20).
     // Rupees = PlayerStatus.CurrentRupee (Int[962]); ammo = <actor>.StockNum, e.g. Item_DekuStick (Int[1021]).
     static let rupeeOffset: UInt32 = 0x0000966C
-    static let rupeeWalletTiers: [(label: String, value: Int)] = [
-        ("99 · 初始钱包", 99),
-        ("200 · 成年钱包", 200),
-        ("500 · 巨人钱包", 500),
-        ("9999 · 突破上限", 9999)
+    static let rupeeWalletTiers: [(labelKey: String, value: Int)] = [
+        ("oot.wallet.default", 99),
+        ("oot.wallet.adult", 200),
+        ("oot.wallet.giant", 500),
+        ("oot.wallet.overLimit", 9999)
     ]
 
     static let ammoItems: [OoTQuickItem] = [
-        OoTQuickItem(id: "sticks", title: "德库木棒", subtitle: "补满 30", icon: "wand.and.rays", gdIntOffset: 0x00009FA4, defaultAmount: 30),       // Item_DekuStick
-        OoTQuickItem(id: "nuts", title: "德库坚果", subtitle: "补满 40", icon: "sparkles", gdIntOffset: 0x00009F54, defaultAmount: 40),              // Item_DekuNut
-        OoTQuickItem(id: "seeds", title: "德库种子", subtitle: "补满 50", icon: "scope", gdIntOffset: 0x00009F7C, defaultAmount: 50),                // Item_DekuSeed
-        OoTQuickItem(id: "bombs", title: "炸弹", subtitle: "补满 40", icon: "flame.fill", gdIntOffset: 0x00009D74, defaultAmount: 40),             // Item_Bomb
-        OoTQuickItem(id: "arrows", title: "箭", subtitle: "补满 50", icon: "location.north.line.fill", gdIntOffset: 0x00009D4C, defaultAmount: 50), // Item_Arrow_Normal
-        OoTQuickItem(id: "bombchus", title: "炸弹鼠", subtitle: "补满 50", icon: "bolt.horizontal.circle.fill", gdIntOffset: 0x00009E14, defaultAmount: 50), // Item_Bombchu
-        OoTQuickItem(id: "beans", title: "魔豆", subtitle: "补满 10", icon: "leaf.fill", gdIntOffset: 0x0000A15C, defaultAmount: 10)               // Item_MagicBean
+        OoTQuickItem(id: "sticks", titleKey: "oot.ammo.sticks", icon: "wand.and.rays", gdIntOffset: 0x00009FA4, defaultAmount: 30),       // Item_DekuStick
+        OoTQuickItem(id: "nuts", titleKey: "oot.ammo.nuts", icon: "sparkles", gdIntOffset: 0x00009F54, defaultAmount: 40),              // Item_DekuNut
+        OoTQuickItem(id: "seeds", titleKey: "oot.ammo.seeds", icon: "scope", gdIntOffset: 0x00009F7C, defaultAmount: 50),                // Item_DekuSeed
+        OoTQuickItem(id: "bombs", titleKey: "oot.ammo.bombs", icon: "flame.fill", gdIntOffset: 0x00009D74, defaultAmount: 40),             // Item_Bomb
+        OoTQuickItem(id: "arrows", titleKey: "oot.ammo.arrows", icon: "location.north.line.fill", gdIntOffset: 0x00009D4C, defaultAmount: 50), // Item_Arrow_Normal
+        OoTQuickItem(id: "bombchus", titleKey: "oot.ammo.bombchus", icon: "bolt.horizontal.circle.fill", gdIntOffset: 0x00009E14, defaultAmount: 50), // Item_Bombchu
+        OoTQuickItem(id: "beans", titleKey: "oot.ammo.beans", icon: "leaf.fill", gdIntOffset: 0x0000A15C, defaultAmount: 10)               // Item_MagicBean
     ]
 
     /// Generates an Atmosphere dynamic pointer cheat targeting GameDataMgr -> GD_INT objects[i] (writing both v[0] and shadow copy v[1]).

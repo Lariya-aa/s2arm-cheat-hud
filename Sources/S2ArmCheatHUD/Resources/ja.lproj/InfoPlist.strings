@@ -1,0 +1,3 @@
+"CFBundleName" = "S2Arm チートパネル";
+"CFBundleDisplayName" = "S2Arm チートパネル";
+"NSBluetoothAlwaysUsageDescription" = "ゲーム中にチートパネルを開いて操作するため、コントローラーの入力を検出します。";

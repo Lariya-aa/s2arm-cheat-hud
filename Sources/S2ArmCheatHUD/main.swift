@@ -59,32 +59,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func setupStatusBarMenu() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        updateStatusBarMenu()
+    }
+
+    private func updateStatusBarMenu() {
+        let localization = store.localization
         if let btn = statusItem.button {
-            btn.image = NSImage(systemSymbolName: "gamecontroller.fill", accessibilityDescription: "S2Arm 金手指面板")
-            btn.title = " 金手指"
+            btn.image = NSImage(systemSymbolName: "gamecontroller.fill", accessibilityDescription: localization("app.name"))
+            btn.title = " " + localization("menu.barTitle")
             btn.imagePosition = .imageLeading
         }
 
         let menu = NSMenu()
-        let toggleItem = NSMenuItem(title: "显示 / 隐藏悬浮金手指面板 (⌥Z / L3+R3)", action: #selector(togglePanelAction), keyEquivalent: "")
+        let toggleItem = NSMenuItem(title: localization("menu.togglePanel"), action: #selector(togglePanelAction), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
 
-        let reloadItem = NSMenuItem(title: "重新扫描 S2Arm 游戏库", action: #selector(reloadGamesAction), keyEquivalent: "r")
+        let reloadItem = NSMenuItem(title: localization("menu.reloadLibrary"), action: #selector(reloadGamesAction), keyEquivalent: "r")
         reloadItem.target = self
         menu.addItem(reloadItem)
 
-        let pickFolderItem = NSMenuItem(title: "更改 S2Arm 游戏库路径…", action: #selector(pickLibraryAction), keyEquivalent: "")
+        let pickFolderItem = NSMenuItem(title: localization("menu.changeLibrary"), action: #selector(pickLibraryAction), keyEquivalent: "")
         pickFolderItem.target = self
         menu.addItem(pickFolderItem)
 
+        let languageItem = NSMenuItem(title: localization("menu.language"), action: nil, keyEquivalent: "")
+        let languageMenu = NSMenu()
+        let languages: [HUDLanguage?] = [nil] + HUDLanguage.allCases.map(Optional.some)
+        for language in languages {
+            let item = NSMenuItem(title: language?.menuTitle ?? localization("menu.systemLanguage"),
+                                  action: #selector(changeLanguageAction(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = language?.rawValue
+            item.state = store.languageOverride == language ? .on : .off
+            languageMenu.addItem(item)
+        }
+        languageItem.submenu = languageMenu
+        menu.addItem(languageItem)
+
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出金手指悬浮面板", action: #selector(quitAction), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: localization("menu.quit"), action: #selector(quitAction), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
         statusItem.menu = menu
+    }
+
+    @objc private func changeLanguageAction(_ item: NSMenuItem) {
+        store.setLanguage((item.representedObject as? String).flatMap(HUDLanguage.init(rawValue:)))
+        updateStatusBarMenu()
     }
 
     private func setupInputMonitor() {

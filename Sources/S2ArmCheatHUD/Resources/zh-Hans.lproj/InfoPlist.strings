@@ -1,0 +1,3 @@
+"CFBundleName" = "S2Arm 金手指面板";
+"CFBundleDisplayName" = "S2Arm 金手指面板";
+"NSBluetoothAlwaysUsageDescription" = "监听手柄组合键以在游戏内呼出和操控金手指悬浮面板。";

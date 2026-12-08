@@ -4,6 +4,10 @@
 
 [English](README.md) · 简体中文 · [日本語](README.ja.md)
 
+## 下载
+
+从 [GitHub 最新版本](https://github.com/Lariya-aa/s2arm-cheat-hud/releases/latest) 下载 macOS arm64 ZIP，解压后打开 `S2ArmCheatHUD.app`。需要 macOS 14 或更新版本的 Apple Silicon Mac，以及已有的 S2Arm 游戏库。从 v1.1.0 开始，界面支持英文和日文。
+
 ## 功能
 
 - **不打断游戏。** 面板是不激活的 `NSPanel`，浮在全屏游戏之上。点击面板不会抢走游戏的焦点，游戏不会暂停，也不会退出全屏。
@@ -123,6 +127,8 @@ open dist/S2ArmCheatHUD.app
 
 应用没有 Dock 图标，常驻在菜单栏，显示为一个手柄图标加 `金手指` 字样。启动时面板会自动显示一次。macOS 可能会询问一次蓝牙权限，无线手柄需要它。
 
+在菜单栏打开 **语言**，可切换简体中文、English 或日本語。切换即时生效，重启后会记住选择。**跟随系统**按 macOS 的首选语言匹配，没有匹配时使用简体中文。游戏名和金手指条目名按游戏库里的原文显示。
+
 面板会从 S2Arm 自己的设置里读取游戏库位置，通常不需要任何配置。如果面板提示 `未找到 S2Arm 游戏库目录`，点菜单栏图标，选 `更改 S2Arm 游戏库路径…`，再选中包含 `games/` 的 S2Arm 目录。这个选择会被记住。也可以只为某一次运行指定路径：
 
 ```bash
@@ -134,7 +140,6 @@ open -n --env 'S2ARM_LIBRARY=/path/to/S2Arm' dist/S2ArmCheatHUD.app
 ## 已知限制
 
 - 快捷操作目前只支持一款游戏。
-- 界面只有简体中文。
 - 金手指可能损坏存档。尝试新的金手指之前请先备份存档。
 
 ## 致谢

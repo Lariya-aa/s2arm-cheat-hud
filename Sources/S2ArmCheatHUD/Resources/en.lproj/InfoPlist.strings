@@ -1,0 +1,3 @@
+"CFBundleName" = "S2Arm Cheat HUD";
+"CFBundleDisplayName" = "S2Arm Cheat HUD";
+"NSBluetoothAlwaysUsageDescription" = "Listens for controller shortcuts to open and navigate the cheat HUD in-game.";

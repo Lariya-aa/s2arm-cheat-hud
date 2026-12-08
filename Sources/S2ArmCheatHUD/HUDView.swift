@@ -19,6 +19,7 @@ struct VisualEffectBlur: NSViewRepresentable {
 struct HUDView: View {
     @ObservedObject var store: CheatStore
     var onClose: () -> Void
+    private var localization: HUDLocalization { store.localization }
 
     var body: some View {
         ZStack {
@@ -40,7 +41,7 @@ struct HUDView: View {
                         VStack(alignment: .leading, spacing: 14) {
                             if let game = store.currentGame {
                                 if game.isOcarinaOfTimeRemake {
-                                    ootOneShotSection(proxy: proxy)
+                                    ootOneShotSection
                                 }
                                 persistentCheatsSection
                             } else {
@@ -81,7 +82,7 @@ struct HUDView: View {
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.cyan)
 
-                Text("S2Arm 游戏内金手指面板")
+                Text(localization("hud.title"))
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
 
@@ -96,7 +97,7 @@ struct HUDView: View {
 
                 Button {
                     store.reloadGames()
-                    store.showToast("已重新扫描金手指目录", kind: .info, duration: 1.8)
+                    store.showToast(localization("toast.rescanned"), kind: .info, duration: 1.8)
                 } label: {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 12, weight: .semibold))
@@ -105,7 +106,8 @@ struct HUDView: View {
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("刷新金手指列表")
+                .help(localization("hud.reloadHelp"))
+                .accessibilityLabel(localization("hud.reloadHelp"))
 
                 Button(action: onClose) {
                     Image(systemName: "xmark")
@@ -115,11 +117,12 @@ struct HUDView: View {
                         .background(Color.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .help("收起面板（不中断游戏焦点）")
+                .help(localization("hud.closeHelp"))
+                .accessibilityLabel(localization("hud.closeHelp"))
             }
 
             if store.games.count > 1 {
-                Picker("当前游戏", selection: $store.selectedGameID) {
+                Picker(localization("hud.currentGame"), selection: $store.selectedGameID) {
                     ForEach(store.games) { g in
                         Text("\(g.id == store.runningGameID ? "▶ " : "")\(g.name) (\(g.id))").tag(g.id)
                     }
@@ -178,12 +181,12 @@ struct HUDView: View {
 
     // MARK: - OoT Remake Dedicated One-Shot Section
 
-    private func ootOneShotSection(proxy: ScrollViewProxy) -> some View {
+    private var ootOneShotSection: some View {
         let isRupeeSelected = isNavSelected(.ootRupeeInjector)
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("单次手动触发（写入一次即自动断开，零后台刷写）", systemImage: "bolt.fill")
+                Label(localization("oot.oneShotTitle"), systemImage: "bolt.fill")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.yellow)
                 Spacer()
@@ -195,7 +198,7 @@ struct HUDView: View {
                     Image(systemName: "diamond.fill")
                         .foregroundStyle(.green)
                         .font(.system(size: 13))
-                    Text("卢比单次修改")
+                    Text(localization("oot.rupees.title"))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                     Spacer()
@@ -214,6 +217,7 @@ struct HUDView: View {
                         stepButton("+10") { store.adjustRupeeTarget(delta: 10) }
                         stepButton("+50") { store.adjustRupeeTarget(delta: 50) }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 // Wallet Preset Pills
@@ -223,8 +227,10 @@ struct HUDView: View {
                         Button {
                             store.rupeeTarget = tier.value
                         } label: {
-                            Text(tier.label)
+                            Text(localization(tier.labelKey, tier.value))
                                 .font(.system(size: 10.5, weight: active ? .bold : .medium))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                                 .foregroundStyle(active ? .black : .white.opacity(0.85))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 5)
@@ -249,7 +255,7 @@ struct HUDView: View {
                             Image(systemName: "bolt.circle.fill")
                                 .font(.system(size: 14, weight: .bold))
                         }
-                        Text(store.isFiringOneShot ? "正在同步到游戏内存…" : "立即写入 \(store.rupeeTarget) 卢比（仅触发一次）")
+                        Text(store.isFiringOneShot ? localization("oot.writing") : localization("oot.rupees.write", store.rupeeTarget))
                             .font(.system(size: 12.5, weight: .bold))
                     }
                     .foregroundStyle(.black)
@@ -279,7 +285,7 @@ struct HUDView: View {
                     HStack(spacing: 6) {
                         Image(systemName: store.showAmmoSection ? "chevron.down" : "chevron.right")
                             .font(.system(size: 10, weight: .bold))
-                        Text("已解锁消耗品单次补满（点按即补，不留后台循环）")
+                        Text(localization("oot.ammo.title"))
                             .font(.system(size: 11, weight: .semibold))
                         Spacer()
                     }
@@ -298,11 +304,11 @@ struct HUDView: View {
                                     .foregroundStyle(.cyan)
                                     .frame(width: 18)
 
-                                Text(item.title)
+                                Text(localization(item.titleKey))
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(.white)
 
-                                Text("(\(item.subtitle))")
+                                Text(localization("oot.ammo.amount", Int(item.defaultAmount)))
                                     .font(.system(size: 11))
                                     .foregroundStyle(.white.opacity(0.55))
 
@@ -315,7 +321,7 @@ struct HUDView: View {
                                     HStack(spacing: 4) {
                                         Image(systemName: "bolt.fill")
                                             .font(.system(size: 10))
-                                        Text("单次补满")
+                                        Text(localization("oot.ammo.refill"))
                                             .font(.system(size: 11, weight: .semibold))
                                     }
                                     .foregroundStyle(.cyan)
@@ -347,17 +353,17 @@ struct HUDView: View {
         let visible = Set(store.cheatItems.map(\.key))
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label("金手指常驻列表（同步 cheats/enabled.txt）", systemImage: "slider.horizontal.3")
+                Label(localization("cheat.list"), systemImage: "slider.horizontal.3")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.85))
                 Spacer()
-                Text("\(store.enabledKeys.intersection(visible).count) 项开启")
+                Text(localization("cheat.enabledCount", store.enabledKeys.intersection(visible).count))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.5))
             }
 
             if store.cheatItems.isEmpty {
-                Text("当前游戏 cheats/ 目录下暂无金手指条目。")
+                Text(localization("cheat.empty"))
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.5))
                     .padding(.vertical, 12)
@@ -383,7 +389,8 @@ struct HUDView: View {
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
                         .lineLimit(1)
                     Spacer()
-                    Text(usable == items.count ? "\(items.count) 条" : "\(usable) / \(items.count) 条可用")
+                    Text(usable == items.count ? localization("cheat.entryCount", items.count)
+                         : localization("cheat.usableCount", usable, items.count))
                         .font(.system(size: 10))
                         .foregroundStyle(usable == 0 ? Color.orange.opacity(0.85) : Color.white.opacity(0.5))
                 }
@@ -421,28 +428,28 @@ struct HUDView: View {
                 .frame(width: 7, height: 7)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name)
+                Text(item.displayName(using: localization))
                     .font(.system(size: 12, weight: on ? .semibold : .regular))
                     .foregroundStyle(.white.opacity(item.isUsable ? 1 : 0.45))
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
                     if item.isBuildMismatch || item.isUsable || on {
-                        Text(status)
+                        Text(localization.status(status))
                             .font(.system(size: 10))
                             .foregroundStyle(color)
                     }
                     if !item.isBuildMismatch && !item.isUsable {
-                        Text("改代码 · 未编进游戏包，开了不生效")
+                        Text(localization("cheat.unpacked"))
                             .font(.system(size: 10))
                             .foregroundStyle(.orange.opacity(0.8))
                     } else if item.isUsable && item.isCodePatch {
-                        Text("· 已编进游戏")
+                        Text("· " + localization("cheat.packed"))
                             .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.4))
                     }
                     if item.isUsable && !item.exclusiveWith.isEmpty {
-                        Text("· \(item.exclusiveWith.count + 1) 选 1")
+                        Text("· " + localization("cheat.exclusive", item.exclusiveWith.count + 1))
                             .font(.system(size: 10))
                             .foregroundStyle(.orange.opacity(0.85))
                     }
@@ -456,7 +463,7 @@ struct HUDView: View {
                     selectNav(nav)
                     store.fireCheatItemPulse(item)
                 } label: {
-                    Text("⚡单次")
+                    Text(localization("cheat.oneShot"))
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.yellow)
                         .padding(.horizontal, 7)
@@ -465,14 +472,14 @@ struct HUDView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(store.isFiringOneShot)
-                .help("将该指针条目触发写入一次后自动关闭")
+                .help(localization("cheat.oneShotHelp"))
             }
 
             Button {
                 selectNav(nav)
                 store.toggleCheat(item)
             } label: {
-                Text(on ? "常驻开" : "已关")
+                Text(on ? localization("cheat.switchOn") : localization("cheat.switchOff"))
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(on ? .black : .white.opacity(canToggle ? 0.75 : 0.35))
                     .frame(width: 52)
@@ -507,12 +514,12 @@ struct HUDView: View {
             Image(systemName: "folder.badge.questionmark")
                 .font(.system(size: 28))
                 .foregroundStyle(.white.opacity(0.5))
-            Text("未找到 S2Arm 游戏库目录")
+            Text(localization("library.notFound"))
                 .font(.system(size: 13, weight: .semibold))
             Text(store.libraryURL.path)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.5))
-            Button("选择 S2Arm 目录…") {
+            Button(localization("library.chooseFolder")) {
                 store.chooseLibraryFolder()
             }
             .buttonStyle(.borderedProminent)
@@ -525,10 +532,10 @@ struct HUDView: View {
 
     private var footerBar: some View {
         HStack(spacing: 6) {
-            Text("手柄：↑↓选行 · ←→调卢比 · L1/R1换档 · ×确认 · ○收起（建议游戏内先按 + 暂停）")
+            Text(localization("hud.controllerHelp"))
                 .font(.system(size: 10))
                 .foregroundStyle(.white.opacity(0.58))
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)

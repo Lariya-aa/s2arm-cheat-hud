@@ -33,6 +33,10 @@ final class CheatStore: ObservableObject {
     static let oneShotEntryName = "HUD_ONESHOT"
     static let oneShotKey = "_oneshot.txt/HUD_ONESHOT"
     static let rewriteSuffix = "-s2arm.txt"
+    private static let languageKey = "s2arm.interfaceLanguage"
+
+    private(set) var languageOverride: HUDLanguage?
+    @Published private(set) var localization: HUDLocalization
 
     @Published var libraryURL: URL
     @Published var games: [GameEntry] = []
@@ -108,9 +112,21 @@ final class CheatStore: ObservableObject {
     }
 
     init() {
+        let languageOverride = UserDefaults.standard.string(forKey: Self.languageKey).flatMap(HUDLanguage.init(rawValue:))
+        self.languageOverride = languageOverride
+        self.localization = HUDLocalization(language: languageOverride ?? .preferred(for: Locale.preferredLanguages))
         self.libraryURL = Self.locateLibrary()
         reloadGames()
         startStatusPolling()
+    }
+
+    func setLanguage(_ language: HUDLanguage?) {
+        guard languageOverride != language else { return }
+        languageOverride = language
+        UserDefaults.standard.set(language?.rawValue, forKey: Self.languageKey)
+        localization = HUDLocalization(language: language ?? .preferred(for: Locale.preferredLanguages))
+        toastClearWorkItem?.cancel()
+        toast = nil
     }
 
     /// Library root = the first candidate that contains `games/`: the `S2ARM_LIBRARY` variable, the folder picked in
@@ -155,7 +171,8 @@ final class CheatStore: ObservableObject {
 
     func chooseLibraryFolder() {
         let panel = NSOpenPanel()
-        panel.title = "选择 S2Arm 游戏库根目录（含 games 文件夹）"
+        panel.title = localization("library.pickerTitle")
+        panel.prompt = localization("library.choose")
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
@@ -361,9 +378,10 @@ final class CheatStore: ObservableObject {
     func toggleCheat(_ item: CheatItem) {
         guard let game = currentGame, let item = cheatItems.first(where: { $0.key == item.key }) else { return }
         let turningOn = !isEnabled(item)
+        let name = item.displayName(using: localization)
         if turningOn && !item.isUsable {
-            let reason = item.isBuildMismatch ? "版本不符" : "要改游戏代码，但没编进这个游戏包"
-            showToast("「\(item.name)」\(reason)", kind: .warning, duration: 4.0)
+            let key = item.isBuildMismatch ? "toast.toggleMismatch" : "toast.toggleUnpacked"
+            showToast(localization(key, name), kind: .warning, duration: 4.0)
             return
         }
 
@@ -381,14 +399,20 @@ final class CheatStore: ObservableObject {
             }
             enabledKeys = next.subtracting([Self.oneShotKey])
             if !turnedOff.isEmpty {
-                showToast("已开启「\(item.name)」，并关闭同组的「\(turnedOff.joined(separator: "」「"))」", kind: .info)
+                let alternatives = turnedOff.map { other in
+                    let title = cheatItems.first { $0.file == item.file && $0.name == other }?
+                        .displayName(using: localization) ?? other
+                    return localization("toast.quotedCheat", title)
+                }.joined(separator: localization("toast.cheatSeparator"))
+                showToast(localization("toast.enabledExclusive", name, alternatives), kind: .info)
             } else {
-                showToast(turningOn ? "已开启常驻：\(item.name)" : "已关闭：\(item.name)", kind: .info)
+                showToast(localization(turningOn ? "toast.enabled" : "toast.disabled", name), kind: .info)
             }
         } catch {
             let error = error as NSError
             let busy = error.domain == NSPOSIXErrorDomain && error.code == Int(EWOULDBLOCK)
-            showToast(busy ? "其他面板正在更新开关，请重试" : "无法保存开关：\(error.localizedDescription)", kind: .warning)
+            let message = busy ? localization("toast.switchBusy") : localization("toast.saveFailed", error.localizedDescription)
+            showToast(message, kind: .warning)
         }
     }
 
@@ -418,7 +442,9 @@ final class CheatStore: ObservableObject {
             offset: OoTRemakePresets.rupeeOffset,
             value: UInt32(clamping: rupeeTarget)
         )
-        executeOneShotFile(in: game, content: content, label: "卢比 → \(rupeeTarget)")
+        executeOneShotFile(in: game, content: content) { [rupeeTarget] localization in
+            localization("oot.rupees.result", rupeeTarget)
+        }
     }
 
     func fireOoTAmmoOneShot(_ item: OoTQuickItem) {
@@ -430,7 +456,9 @@ final class CheatStore: ObservableObject {
             offset: item.gdIntOffset,
             value: item.defaultAmount
         )
-        executeOneShotFile(in: game, content: content, label: "\(item.title) → \(item.defaultAmount)")
+        executeOneShotFile(in: game, content: content) { localization in
+            localization("oot.ammo.result", localization(item.titleKey), Int(item.defaultAmount))
+        }
     }
 
     func fireCheatItemPulse(_ item: CheatItem) {
@@ -438,10 +466,10 @@ final class CheatStore: ObservableObject {
               item.supportsOneShotPulse else { return }
         let bidHeader = game.buildID.isEmpty ? "[HUD OneShot]" : "[HUD OneShot BID=\(game.buildID)]"
         let body = ([bidHeader, "", "[\(Self.oneShotEntryName)]"] + item.lines).joined(separator: "\n") + "\n"
-        executeOneShotFile(in: game, content: body, label: item.name)
+        executeOneShotFile(in: game, content: body) { item.displayName(using: $0) }
     }
 
-    private func executeOneShotFile(in game: GameEntry, content: String, label: String) {
+    private func executeOneShotFile(in game: GameEntry, content: String, label: @escaping (HUDLocalization) -> String) {
         guard !isFiringOneShot else { return }
 
         let cheatsDir = game.cheatsURL
@@ -460,12 +488,12 @@ final class CheatStore: ObservableObject {
             }
         } catch {
             if staged { try? FileManager.default.removeItem(at: oneShotURL) }
-            showToast("无法启动单次写入：\(error.localizedDescription)", kind: .warning)
+            showToast(localization("toast.oneShotStartFailed", error.localizedDescription), kind: .warning)
             return
         }
 
         isFiringOneShot = true
-        showToast("⚡ 正在单次注入：\(label)…", kind: .info, duration: 3.0)
+        showToast(localization("toast.oneShotRunning", label(localization)), kind: .info, duration: 3.0)
         pollOneShotCompletion(
             cheatsDir: cheatsDir,
             statusURL: statusURL,
@@ -482,7 +510,7 @@ final class CheatStore: ObservableObject {
         prevMtime: Date?,
         startTime: Date,
         seenReloadAt: Date?,
-        label: String
+        label: @escaping (HUDLocalization) -> String
     ) {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -511,11 +539,11 @@ final class CheatStore: ObservableObject {
                     self.isFiringOneShot = false
                     self.refreshStatusOnly()
                     if st == "生效中" {
-                        self.showToast("✅ 已写入 \(label)（单次触发完成，已自动断开）", kind: .success, duration: 3.5)
+                        self.showToast(self.localization("toast.oneShotSucceeded", label(self.localization)), kind: .success, duration: 3.5)
                     } else if st == "地址未就绪" {
-                        self.showToast("⚠️ 存档数据未就绪，请进入游戏画面后再触发", kind: .warning, duration: 4.0)
+                        self.showToast(self.localization("toast.saveNotReady"), kind: .warning, duration: 4.0)
                     } else {
-                        self.showToast("⚠️ 触发返回状态：\(st)", kind: .warning, duration: 4.0)
+                        self.showToast(self.localization("toast.oneShotStatus", self.localization.status(st)), kind: .warning, duration: 4.0)
                     }
                     return
                 } else {
@@ -534,7 +562,7 @@ final class CheatStore: ObservableObject {
             if elapsed >= 2.3 {
                 self.cleanupOneShotFiles(in: cheatsDir)
                 self.isFiringOneShot = false
-                self.showToast("ℹ️ 未检测到游戏响应（请确认游戏正在运行且未卡在冻结态）", kind: .warning, duration: 4.0)
+                self.showToast(self.localization("toast.gameUnresponsive"), kind: .warning, duration: 4.0)
                 return
             }
 
@@ -776,6 +804,7 @@ final class CheatStore: ObservableObject {
         struct Raw {
             var name: String
             var master: Bool
+            var hasExplicitName: Bool
             var lines: [String] = []
             var parts: [[String]] = []   // the source blocks sharing this name; the packer hashes each one on its own
             var folder: String? = nil
@@ -788,9 +817,10 @@ final class CheatStore: ObservableObject {
             if (line.hasPrefix("[") && line.hasSuffix("]")) || (line.hasPrefix("{") && line.hasSuffix("}")) {
                 let isMaster = line.hasPrefix("{")
                 let inner = String(line.dropFirst().dropLast()).trimmingCharacters(in: .whitespaces)
-                raws.append(Raw(name: inner.isEmpty ? (isMaster ? "主代码" : "未命名") : inner, master: isMaster))
+                raws.append(Raw(name: inner.isEmpty ? (isMaster ? "主代码" : "未命名") : inner,
+                                master: isMaster, hasExplicitName: !inner.isEmpty))
             } else {
-                if raws.isEmpty { raws.append(Raw(name: "未命名", master: false)) }
+                if raws.isEmpty { raws.append(Raw(name: "未命名", master: false, hasExplicitName: false)) }
                 raws[raws.count - 1].lines.append(line.split(whereSeparator: \.isWhitespace).map { $0.uppercased() }.joined(separator: " "))
             }
         }
@@ -813,6 +843,7 @@ final class CheatStore: ObservableObject {
             if byName[entry.name] != nil {
                 byName[entry.name]!.lines.append(contentsOf: entry.lines)
                 byName[entry.name]!.parts.append(entry.lines)
+                if entry.hasExplicitName { byName[entry.name]!.hasExplicitName = true }
             } else {
                 entry.folder = folders.isEmpty ? nil : folders.joined(separator: " › ")
                 entry.parts = [entry.lines]
@@ -871,6 +902,7 @@ final class CheatStore: ObservableObject {
             return CheatItem(
                 file: fileName,
                 name: name,
+                hasExplicitName: byName[name]!.hasExplicitName,
                 lines: byName[name]!.lines,
                 folder: byName[name]!.folder,
                 isCodePatch: !mine.codeStores.isEmpty,
